@@ -41,12 +41,14 @@ def validate_metadata() -> dict[str, str]:
     if not meta_path.is_file():
         raise FileNotFoundError("Falta metadata.txt en la raíz del plugin.")
 
-    cfg = configparser.ConfigParser(interpolation=None)
+    # Usar ConfigParser estándar (con interpolación activa), igual que plugins.qgis.org,
+    # para detectar cualquier '%' sin escapar que rechazaría el servidor de QGIS.
+    cfg = configparser.ConfigParser()
     cfg.read(meta_path, encoding="utf-8")
     if "general" not in cfg:
         raise ValueError("metadata.txt no contiene la sección [general].")
 
-    g = dict(cfg["general"])
+    g = {k: cfg.get("general", k) for k in cfg.options("general")}
     required = (
         "name",
         "qgisminimumversion",
