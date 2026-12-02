@@ -1265,7 +1265,7 @@ class ReportMapGenerator:
             ins_map.attemptMove(QgsLayoutPoint(ins_x, ins_y, Qgis.LayoutUnit.Millimeters))
             ins_map.attemptResize(QgsLayoutSize(ins_w, ins_h, Qgis.LayoutUnit.Millimeters))
             ins_map.setCrs(crs)
-            ins_valid = [l for l in inset_layers if l is not None and l.isValid()]
+            ins_valid = [lyr for lyr in inset_layers if lyr is not None and lyr.isValid()]
             ins_map.setLayers(ins_valid)
             ins_map.setKeepLayerSet(True)
             ins_map.setBackgroundEnabled(True)

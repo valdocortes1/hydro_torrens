@@ -66,10 +66,7 @@ class HydroTorrensDialog(QDialog):
         self.setMinimumSize(940, 620)
         apply_hydro_theme(self)
 
-        try:
-            self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
-        except AttributeError:
-            self.setAttribute(Qt.WA_DeleteOnClose, False)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(10, 8, 10, 10)
@@ -150,7 +147,7 @@ class HydroTorrensDialog(QDialog):
         group_layer = QGroupBox("1. Capa de Entrada (DEM / MDE)")
         form_layer = QFormLayout(group_layer)
         self.cbo_dem = QgsMapLayerComboBox(self)
-        self.cbo_dem.setFilters(QgsMapLayerProxyModel.RasterLayer)
+        self.cbo_dem.setFilters(QgsMapLayerProxyModel.Filter.RasterLayer)
         form_layer.addRow(QLabel("Capa MDE:"), self.cbo_dem)
         left_col.addWidget(group_layer)
 
@@ -242,10 +239,7 @@ class HydroTorrensDialog(QDialog):
         self.chk_smooth_channels.toggled.connect(self._sync_network_controls)
 
         self.file_output_dir = QgsFileWidget(self)
-        try:
-            self.file_output_dir.setStorageMode(QgsFileWidget.StorageMode.GetDirectory)
-        except AttributeError:
-            self.file_output_dir.setStorageMode(QgsFileWidget.GetDirectory)
+        self.file_output_dir.setStorageMode(QgsFileWidget.StorageMode.GetDirectory)
         self.file_output_dir.setDialogTitle("Carpeta para guardar las capas de salida")
         form_network.addRow(QLabel("Carpeta de Salida\n(vacío = temporal):"), self.file_output_dir)
 
@@ -793,10 +787,7 @@ class HydroTorrensDialog(QDialog):
 
         custom_row = QHBoxLayout()
         self.cbo_lc_custom_layer = QgsMapLayerComboBox(self)
-        try:
-            self.cbo_lc_custom_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
-        except AttributeError:
-            self.cbo_lc_custom_layer.setFilters(QgsMapLayerProxyModel.PolygonLayer)
+        self.cbo_lc_custom_layer.setFilters(QgsMapLayerProxyModel.Filter.PolygonLayer)
         self.cbo_lc_custom_field = QComboBox(self)
         self.cbo_lc_custom_field.setToolTip("Campo con código CLC (ej. COD_CLC, codigo, CATEGORIA)")
         custom_row.addWidget(self.cbo_lc_custom_layer, stretch=2)

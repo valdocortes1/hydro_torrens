@@ -14,7 +14,7 @@ about=HydroTorrens is a native PyQGIS 4 (Qt6) plugin that automates end-to-end s
     6. Design Floods and Synthetic Unit Hydrographs (Colombia regulatory criteria in Steps 5-6): Rational, Burkli-Ziegler (SI), and Alternating Blocks + SCS-CN synthetic unit hydrographs (adaptive-PRF SCS, Snyder, and DEM-derived time-area Clark IUH) with HEC-RAS/Iber CSV export.
     All modules export self-contained HTML5 technical reports with embedded high-DPI QgsPrintLayout maps (3 selectable styles: Consultancy, Academic Q1, Normative IGAC/ANLA) and optional standalone 400 DPI PNG/PDF plates.
     Geographic scope: Steps 1, 2, 4, Step 3 (Hybrid 10 m + OSM / custom vector), and Step 6 hydrograph synthesis work globally on any projected DEM; Steps 5 and 6 regulatory/hydrometeorological presets (IDEAM catalog, DHIME, INVIAS R1-R4, RAS) are specifically tailored to Colombia.
-version=1.0.1
+version=1.0.2
 
 author=Edison Osvaldo Olaya Cortes
 email=edison.olaya.ing@gmail.com
@@ -31,7 +31,10 @@ license=GPL-2.0-or-later
 experimental=False
 deprecated=False
 
-changelog=1.0.1 - Security hardening and repository compliance:
+changelog=1.0.2 - Full Qt6 enum compliance and 100 percent repository scan pass:
+    - Qualified all remaining Qt6/QGIS 4 scoped enums in gui/main_dialog.py, core/symbology.py, and core/processing_algorithm.py (14/14 Qt6 Check items resolved).
+    - Resolved Flake8 E741 ambiguous variable name in core/report_maps.py.
+    1.0.1 - Security hardening and repository compliance:
     - Zero Bandit security issues across the entire codebase (0 High, 0 Medium, 0 Low, 0 nosec suppressions).
     - Migrated all external HTTP requests to strict HTTPS via requests with explicit timeouts, replaced subprocess usage with native Qt6 QProcess for SAGA execution, and replaced silent exception blocks with structured debug logging.
     1.0.0 - Initial public release for QGIS 4 (Qt6):

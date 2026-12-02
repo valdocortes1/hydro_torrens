@@ -338,16 +338,8 @@ class HydrologySymbology:
             return False
         max_order = max(values) or 1
 
-        # NOTA QGIS 4.0: algunos enums de PAL Labeling se movieron a Qgis.*;
-        # se prueba primero la ubicación nueva y se cae a la clásica.
-        try:
-            placement_curved = Qgis.LabelPlacement.Curved
-        except AttributeError:
-            placement_curved = QgsPalLayerSettings.Curved
-        try:
-            size_unit_points = Qgis.RenderUnit.Points
-        except AttributeError:
-            size_unit_points = QgsUnitTypes.RenderPoints
+        placement_curved = Qgis.LabelPlacement.Curved
+        size_unit_points = Qgis.RenderUnit.Points
 
         root_rule = QgsRuleBasedLabeling.Rule(QgsPalLayerSettings())
 

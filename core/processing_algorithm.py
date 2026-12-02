@@ -147,14 +147,14 @@ class HydroTorrensReliefAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.MIN_SLOPE, self.tr('Pendiente mínima (Fill Sinks)'),
-                type=QgsProcessingParameterNumber.Double,
+                type=QgsProcessingParameterNumber.Type.Double,
                 defaultValue=0.01, minValue=0.0001, maxValue=10.0
             )
         )
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.HILLSHADE_STRENGTH, self.tr('Intensidad del sombreado (0-1)'),
-                type=QgsProcessingParameterNumber.Double,
+                type=QgsProcessingParameterNumber.Type.Double,
                 defaultValue=0.7, minValue=0.0, maxValue=1.0
             )
         )
@@ -168,7 +168,7 @@ class HydroTorrensReliefAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.STRAHLER_THRESHOLD, self.tr('Umbral Orden de Strahler (inicio de cauce)'),
-                type=QgsProcessingParameterNumber.Integer,
+                type=QgsProcessingParameterNumber.Type.Integer,
                 defaultValue=3, minValue=1, maxValue=20
             )
         )
@@ -183,7 +183,7 @@ class HydroTorrensReliefAlgorithm(QgsProcessingAlgorithm):
             QgsProcessingParameterNumber(
                 self.SMOOTH_ITERATIONS,
                 self.tr('Iteraciones de suavizado Chaikin (1-3)'),
-                type=QgsProcessingParameterNumber.Integer,
+                type=QgsProcessingParameterNumber.Type.Integer,
                 defaultValue=2, minValue=1, maxValue=3
             )
         )
@@ -451,20 +451,20 @@ class HydroTorrensWatershedAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.MIN_SLOPE, self.tr('Pendiente mínima (Fill Sinks)'),
-                type=QgsProcessingParameterNumber.Double,
+                type=QgsProcessingParameterNumber.Type.Double,
                 defaultValue=0.01, minValue=0.0001, maxValue=10.0
             )
         )
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.POUR_X, self.tr('Coordenada X del punto de drenaje (CRS del MDE)'),
-                type=QgsProcessingParameterNumber.Double, defaultValue=0.0
+                type=QgsProcessingParameterNumber.Type.Double, defaultValue=0.0
             )
         )
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.POUR_Y, self.tr('Coordenada Y del punto de drenaje (CRS del MDE)'),
-                type=QgsProcessingParameterNumber.Double, defaultValue=0.0
+                type=QgsProcessingParameterNumber.Type.Double, defaultValue=0.0
             )
         )
         self.addParameter(
@@ -477,7 +477,7 @@ class HydroTorrensWatershedAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(
             QgsProcessingParameterNumber(
                 self.CONVERGE, self.tr('Convergencia (solo método MFD)'),
-                type=QgsProcessingParameterNumber.Double,
+                type=QgsProcessingParameterNumber.Type.Double,
                 defaultValue=1.1, minValue=0.001, maxValue=10.0
             )
         )
