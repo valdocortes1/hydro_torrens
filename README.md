@@ -25,8 +25,8 @@
 1. [Chapter 1. Software Architecture & Workflow Order](#chapter-1-software-architecture--workflow-order)
 2. [Chapter 2. Step 1 — DEM Conditioning & Drainage Network Extraction](#chapter-2-step-1--dem-conditioning--drainage-network-extraction)
 3. [Chapter 3. Step 2 — Watershed Delineation & Guided Pour-Point Snapping](#chapter-3-step-2--watershed-delineation--guided-pour-point-snapping)
-4. [Chapter 4. Step 3 — Land Cover (CLC), Curve Number ($CN$) & Runoff Coefficient $C(T_r)$](#chapter-4-step-3--land-cover-clc-curve-number-cn--runoff-coefficient-ctr)
-5. [Chapter 5. Step 4 — Quantitative Geomorphometry, $S$–$A$ Threshold Area & Concentration Time ($T_c$)](#chapter-5-step-4--quantitative-geomorphometry-sa-threshold-area--concentration-time-tc)
+4. [Chapter 4. Step 3 — Land Cover (CLC), Curve Number ($CN$) & Runoff Coefficient $C(T_r)$](#chapter-4-step-3--land-cover-clc-curve-number-cn--runoff-coefficient-ct_r)
+5. [Chapter 5. Step 4 — Quantitative Geomorphometry, $S$–$A$ Threshold Area & Concentration Time ($T_c$)](#chapter-5-step-4--quantitative-geomorphometry-sa-threshold-area--concentration-time-t_c)
 6. [Chapter 6. Step 5 — Hydrometeorology, QA/QC, Extreme Frequency Analysis & Dual IDF Curves (Colombia)](#chapter-6-step-5--hydrometeorology-qaqc-extreme-frequency-analysis--dual-idf-curves-colombia)
 7. [Chapter 7. Step 6 — Design Flood Discharges & Synthetic Unit Hydrographs](#chapter-7-step-6--design-flood-discharges--synthetic-unit-hydrographs)
 8. [Chapter 8. Automated HTML5 Reports & High-DPI Cartographic Layouts (`QgsPrintLayout`)](#chapter-8-automated-html5-reports--high-dpi-cartographic-layouts-qgsprintlayout)
@@ -173,6 +173,7 @@ hydro_torrens/
 ├── gui/                        # Native PyQt6 tabbed dialog & map style previewer
 ├── resources/                  # Embedded SVG north arrow
 ├── stations/                   # Compressed IDEAM station catalog (CNE_IDEAM.csv.gz)
+├── scripts/                    # Automated QGIS release ZIP packager (build_release_zip.py)
 ├── utils/                      # Geometry & validation helpers
 └── tests/                      # Automated QGIS 4.x unit & integration test suites
 ```
