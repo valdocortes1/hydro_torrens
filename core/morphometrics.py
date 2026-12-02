@@ -17,10 +17,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import logging
 import math
 import os
 import tempfile
 from typing import Optional
+
+_LOGGER = logging.getLogger(__name__)
 
 import numpy as np
 from osgeo import gdal, ogr
@@ -192,8 +195,8 @@ class MorphometricsEngine:
                         if 0.5 * perim_raw_km < p_s <= perim_raw_km:
                             perim_km = p_s
                             perim_smoothed = (p_s < perim_raw_km * 0.995)
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug("No se aplicó suavizado opcional de perímetro: %s", exc)
 
         lb_km = self._compute_basin_axial_length_km()
         width_b_km = (float(area_km2) / lb_km) if (area_km2 and lb_km and lb_km > 0) else None

@@ -20,9 +20,12 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from pathlib import Path
 from typing import Optional
+
+_LOGGER = logging.getLogger(__name__)
 
 import numpy as np
 import pandas as pd
@@ -93,8 +96,8 @@ def _interpolate_grid(
             out = rbf(query).reshape(grid_x.shape)
             # Evitar extrapolaciones físicas negativas en bordes
             return np.clip(out, max(0.0, float(np.min(vals)) * 0.5), float(np.max(vals)) * 1.35)
-        except Exception:
-            pass  # fallback seguro a IDW si los puntos son colineales
+        except Exception as exc:
+            _LOGGER.debug("Fallback RBF -> IDW por geometría colineal o singular: %s", exc)
 
     # IDW vectorizado (estable para cualquier número de estaciones >= 2)
     dx = query[:, 0:1] - pts_xy[:, 0][None, :]

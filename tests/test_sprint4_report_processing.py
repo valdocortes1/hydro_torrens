@@ -14,9 +14,9 @@ Pruebas TDD del Sprint 4 de HydroTorrens (PyQGIS 4.2.3 / Qt6 + Frontend HTML):
 from __future__ import annotations
 
 import json
+import importlib.util
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -183,16 +183,16 @@ class TestSprint4ReportProcessingAndTheme(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
-                proc = subprocess.run(
-                    [r"C:\OSGeo4W\apps\Python312\python.exe", str(FRONTEND_AUDITOR), str(audit_html)],
-                    capture_output=True,
-                    text=True,
-                    check=False,
+                spec = importlib.util.spec_from_file_location(
+                    "auditar_frontend_static", str(FRONTEND_AUDITOR)
                 )
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                audit_res = mod.audit_file(str(audit_html))
                 self.assertEqual(
-                    proc.returncode,
-                    0,
-                    msg=f"Auditoría frontend falló:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+                    audit_res.get("status"),
+                    "PASS",
+                    msg=f"Auditoría frontend falló:\n{audit_res}",
                 )
 
     def test_02_processing_provider_and_dialog_theme_qgis4(self):

@@ -31,11 +31,14 @@ from datetime import datetime, timezone
 import gzip
 import io
 import json
+import logging
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 import unicodedata
-import urllib.parse
-import urllib.request
+
+import requests
+
+_LOGGER = logging.getLogger(__name__)
 
 
 # Endpoints oficiales del Catálogo Nacional de Estaciones (Datos Abiertos Colombia)
@@ -324,8 +327,8 @@ class StationCatalog:
             settings_dir = QgsApplication.qgisSettingsDirPath()
             if settings_dir:
                 return Path(settings_dir) / "hydro_torrens"
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOGGER.debug("Modo standalone sin QgsApplication al resolver cache dir: %s", exc)
         return Path.home() / ".hydro_torrens"
 
     @classmethod
@@ -415,20 +418,23 @@ class StationCatalog:
     @classmethod
     def _fetch_dataset_updated_iso(cls, timeout_s: int = 12) -> str:
         """Consulta best-effort de rowsUpdatedAt en api/views/hp9r-jxuu.json."""
+        if not CNE_METADATA_URL.startswith("https://"):
+            return ""
         try:
-            req = urllib.request.Request(
+            resp = requests.get(
                 CNE_METADATA_URL,
                 headers={"User-Agent": "HydroTorrens-QGIS/1.0"},
+                timeout=timeout_s,
             )
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                data = json.loads(resp.read().decode("utf-8", "replace"))
+            resp.raise_for_status()
+            data = resp.json()
             ts = data.get("rowsUpdatedAt")
             if isinstance(ts, (int, float)) and ts > 0:
                 return datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime(
                     "%Y-%m-%dT%H:%M:%SZ"
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOGGER.debug("No se pudo consultar rowsUpdatedAt de %s: %s", CNE_DATASET_ID, exc)
         return ""
 
     @classmethod
@@ -449,27 +455,33 @@ class StationCatalog:
         if app_token:
             headers["X-App-Token"] = app_token
 
-        # Canal 1: Descarga directa CSV completa
-        try:
-            log("Conectando con Datos Abiertos Colombia (hp9r-jxuu — CSV oficial)...")
-            req = urllib.request.Request(CNE_CSV_DOWNLOAD_URL, headers=headers)
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                raw_bytes = resp.read()
-            if len(raw_bytes) > 50_000:
-                return raw_bytes, CNE_CSV_DOWNLOAD_URL
-        except Exception as csv_err:
-            log(f"Aviso: canal CSV directo no respondió ({csv_err}); intentando API SODA v2 JSON...")
+        # Canal 1: Descarga directa CSV completa (HTTPS estricto)
+        if CNE_CSV_DOWNLOAD_URL.startswith("https://"):
+            try:
+                log("Conectando con Datos Abiertos Colombia (hp9r-jxuu — CSV oficial)...")
+                resp = requests.get(CNE_CSV_DOWNLOAD_URL, headers=headers, timeout=timeout_s)
+                resp.raise_for_status()
+                raw_bytes = resp.content
+                if len(raw_bytes) > 50_000:
+                    return raw_bytes, CNE_CSV_DOWNLOAD_URL
+            except Exception as csv_err:
+                log(f"Aviso: canal CSV directo no respondió ({csv_err}); intentando API SODA v2 JSON...")
 
-        # Canal 2: Respaldo SODA v2 JSON paginado
+        # Canal 2: Respaldo SODA v2 JSON paginado (HTTPS estricto)
+        if not CNE_SODA_V2_URL.startswith("https://"):
+            raise ValueError(f"Esquema URL no permitido: {CNE_SODA_V2_URL}")
         page_size = 5000
         offset = 0
         all_rows: list[dict] = []
         while True:
-            query = urllib.parse.urlencode({"$limit": page_size, "$offset": offset})
-            url = f"{CNE_SODA_V2_URL}?{query}"
-            req = urllib.request.Request(url, headers={**headers, "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                batch = json.loads(resp.read().decode("utf-8"))
+            resp = requests.get(
+                CNE_SODA_V2_URL,
+                params={"$limit": page_size, "$offset": offset},
+                headers={**headers, "Accept": "application/json"},
+                timeout=timeout_s,
+            )
+            resp.raise_for_status()
+            batch = resp.json()
             if not batch:
                 break
             all_rows.extend(batch)

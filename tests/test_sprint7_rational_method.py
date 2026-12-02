@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import gc
 import os
+import importlib.util
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -63,15 +63,15 @@ def _audit_html(html_text: str, tmp_path: Path, stem: str) -> None:
         ),
         encoding="utf-8",
     )
-    proc = subprocess.run(
-        [sys.executable, str(FRONTEND_AUDITOR), str(audit_html)],
-        capture_output=True,
-        text=True,
-        check=False,
+    spec = importlib.util.spec_from_file_location(
+        "auditar_frontend_static", str(FRONTEND_AUDITOR)
     )
-    if proc.returncode != 0:
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    audit_res = mod.audit_file(str(audit_html))
+    if audit_res.get("status") != "PASS":
         raise AssertionError(
-            f"auditar_frontend_static.py reportó FAIL en {stem}:\n{proc.stdout}\n{proc.stderr}"
+            f"auditar_frontend_static.py reportó FAIL en {stem}:\n{audit_res}"
         )
 
 

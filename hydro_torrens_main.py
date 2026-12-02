@@ -22,8 +22,11 @@
 -------------------------------------------------------------------------------
 """
 
+import logging
 import os
 import tempfile
+
+_LOGGER = logging.getLogger(__name__)
 
 from qgis.PyQt.QtCore import QCoreApplication
 from qgis.PyQt.QtGui import QAction, QColor, QIcon
@@ -775,8 +778,8 @@ class HydroTorrens:
             ext.scale(1.08)
             canvas.setExtent(ext)
             canvas.refreshAllLayers()
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOGGER.debug("Ajuste de extensión en lienzo omitido: %s", exc)
 
     def _find_loaded_layer_by_path(self, path):
         if not path:
@@ -823,8 +826,8 @@ class HydroTorrens:
                 for fn in style_fns:
                     try:
                         fn(lyr)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        _LOGGER.debug("Simbología opcional de red omitida: %s", exc)
                 project.addMapLayer(lyr, False)
                 self._tag(lyr, "network")
                 study_group.addLayer(lyr)
@@ -860,8 +863,8 @@ class HydroTorrens:
                     for fn in style_fns:
                         try:
                             fn(lyr)
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            _LOGGER.debug("Simbología opcional de cuenca omitida: %s", exc)
                     project.addMapLayer(lyr, False)
                     self._tag(lyr, step_tag, slug)
                     basin_group.addLayer(lyr)
@@ -900,8 +903,8 @@ class HydroTorrens:
                 try:
                     if canvas is not None:
                         canvas.scene().removeItem(item)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOGGER.debug("Retiro de marcador de lienzo omitido: %s", exc)
                 setattr(self, attr, None)
 
     def _show_snap_preview(self, diag: dict, target_crs):
@@ -1374,8 +1377,8 @@ class HydroTorrens:
                 import gc
                 try:
                     QgsProject.instance().removeMapLayers(staged_layer_ids)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOGGER.debug("Reversión de capas temporales omitida: %s", exc)
                 QCoreApplication.processEvents()
                 gc.collect()
             if not success and not state.network_ready():
@@ -1432,8 +1435,8 @@ class HydroTorrens:
                 pour_y = float(diag_man["snapped_y"])
                 self._last_snapped_coords = (pour_x, pour_y)
                 self.dlg.set_pour_point(pour_x, pour_y, diagnostic=diag_man)
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug("Enganche automático manual omitido: %s", exc)
 
         slug = self._ensure_active_basin()
         if slug is None:
@@ -3304,7 +3307,8 @@ class HydroTorrens:
                                 {"year": int(r["Año"]), "value_mm": round(float(r["Valor_Anual"]), 2)}
                                 for _, r in df_a.dropna(subset=["Año", "Valor_Anual"]).sort_values("Año").iterrows()
                             ]
-                    except Exception:
+                    except Exception as exc:
+                        _LOGGER.debug("Serie AMS anual omitida al construir reporte: %s", exc)
                         continue
 
         try:

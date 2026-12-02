@@ -23,17 +23,19 @@ from __future__ import annotations
 
 from collections import defaultdict
 import json
+import logging
 import math
 import os
 import tempfile
 from typing import Optional
-import urllib.parse
-import urllib.request
 
 import numpy as np
 from osgeo import gdal, ogr, osr
+import requests
 
 from .clc_colors import get_clc_name, normalize_clc_code
+
+_LOGGER = logging.getLogger(__name__)
 
 
 # =====================================================================
@@ -366,20 +368,26 @@ class HybridLandCoverFetcher:
             f'way["natural"="water"]({bbox});'
             ");out body;>;out skel qt;"
         )
-        body = urllib.parse.urlencode({"data": query}).encode("utf-8")
         headers = {"User-Agent": "HydroTorrens-QGIS4/3.1 (hydrology-research)"}
+        req_timeout = int(timeout_s) + 5
 
         last_err = ""
         for ep in OVERPASS_ENDPOINTS:
+            if not ep.startswith("https://"):
+                continue
             try:
                 if log_callback:
                     log_callback(f"Consultando OpenStreetMap (Overpass): {ep} ...")
-                req = urllib.request.Request(ep, data=body, headers=headers, method="POST")
-                with urllib.request.urlopen(req, timeout=timeout_s + 5) as resp:
-                    raw = resp.read().decode("utf-8", errors="replace")
-                    data = json.loads(raw)
-                    if isinstance(data, dict) and "elements" in data:
-                        return data, "ok"
+                resp = requests.post(
+                    ep,
+                    data={"data": query},
+                    headers=headers,
+                    timeout=req_timeout,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                if isinstance(data, dict) and "elements" in data:
+                    return data, "ok"
             except Exception as exc:
                 last_err = str(exc)
                 if log_callback:
@@ -675,8 +683,8 @@ class HybridLandCoverFetcher:
                         if np.any(paramo_mask):
                             wc_arr[paramo_mask] = 100  # mapea a 3.2.1 Herbazal
                         dem_w = None
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOGGER.debug("No se pudo aplicar reclasificación de páramo por DEM: %s", exc)
             w_ds = None
 
             # Suavizado categórico subpíxel (elimina bloques cuadrados de 10 m sin crear huecos)

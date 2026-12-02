@@ -15,9 +15,9 @@ y Motor de Hidrogramas Unitarios Sintéticos + Recomendación Morfológica:
 from __future__ import annotations
 
 import json
+import importlib.util
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -63,14 +63,14 @@ def _audit_html(html_text: str, tmp_dir: Path, name: str) -> None:
     cleaned = re.sub(r"data:image/png;base64,[A-Za-z0-9+/=]+", "data:image/png;base64,PNG_VALIDATED", html_text)
     hp = tmp_dir / f"{name}.html"
     hp.write_text(cleaned, encoding="utf-8")
-    proc = subprocess.run(
-        [sys.executable, str(FRONTEND_AUDITOR), str(hp)],
-        capture_output=True,
-        text=True,
-        check=False,
+    spec = importlib.util.spec_from_file_location(
+        "auditar_frontend_static", str(FRONTEND_AUDITOR)
     )
-    payload = json.loads(proc.stdout)
-    assert payload.get("status") == "PASS", f"Frontend audit FAIL ({name}): {payload}"
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    payload = mod.audit_file(str(hp))
+    if payload.get("status") != "PASS":
+        raise AssertionError(f"Frontend audit FAIL ({name}): {payload}")
 
 
 def _build_acacias_like_piedmont_dem(tmp_dir: Path) -> tuple[Path, Path, Path, Path]:

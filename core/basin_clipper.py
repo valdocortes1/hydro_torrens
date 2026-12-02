@@ -17,8 +17,11 @@
 -------------------------------------------------------------------------------
 """
 
+import logging
 import os
 from osgeo import gdal, ogr
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class BasinClipper:
@@ -45,8 +48,8 @@ class BasinClipper:
             ds.ExecuteSQL(f'CREATE SPATIAL INDEX ON "{layer_name}"')
             if log_callback:
                 log_callback(f"⚡ Índice espacial creado para {os.path.basename(shp_path)}.")
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOGGER.debug("Índice espacial opcional no creado en %s: %s", shp_path, exc)
         finally:
             ds = None
 

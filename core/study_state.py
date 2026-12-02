@@ -23,11 +23,14 @@
 """
 
 import json
+import logging
 import os
 import re
 import unicodedata
 
 from qgis.core import QgsCoordinateReferenceSystem, QgsRasterLayer, QgsVectorLayer
+
+_LOGGER = logging.getLogger(__name__)
 
 MANIFEST_NAME = "estudio.json"
 RESULTS_NAME = "resultados.json"
@@ -67,8 +70,8 @@ def _json_default(obj):
         if callable(fn):
             try:
                 return fn()
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug("Conversión JSON auxiliar ignorada: %s", exc)
     return str(obj)
 
 
@@ -161,8 +164,8 @@ class StudyState:
             layer = QgsRasterLayer(filled, "tmp")
             if layer.isValid():
                 state.data["crs_wkt"] = layer.crs().toWkt()
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOGGER.debug("No se pudo inferir CRS desde MDE corregido: %s", exc)
 
         ws = os.path.join(root, "cuenca_delimitada.shp")
         if os.path.isfile(ws):
@@ -186,8 +189,8 @@ class StudyState:
                             pt = feat.geometry().asPoint()
                             basin["pour_x"], basin["pour_y"] = pt.x(), pt.y()
                             break
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOGGER.debug("No se pudo leer punto_drenaje heredado: %s", exc)
             state.data["basins"][slug] = basin
             state.data["active_basin"] = slug
         return state

@@ -28,8 +28,11 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Callable, Optional
 import warnings
+
+_LOGGER = logging.getLogger(__name__)
 
 import numpy as np
 import pandas as pd
@@ -531,7 +534,8 @@ def fit_ams_max_distributions(
                 **gof,
                 "quantiles": quantiles,
             })
-        except Exception:
+        except Exception as exc:
+            _LOGGER.debug("Distribución candidata omitida por no convergencia: %s", exc)
             continue
 
     if not rows:
@@ -590,7 +594,8 @@ def fit_ams_max_distributions(
                     bq = _compute_quantile(b_dist, tr, p0=b_p0)
                     if np.isfinite(bq) and bq >= 0.0:
                         boot_samples[str(tr)].append(bq)
-            except Exception:
+            except Exception as exc:
+                _LOGGER.debug("Réplica bootstrap no convergente descartada: %s", exc)
                 continue
         for tr in return_periods:
             vals_b = boot_samples[str(tr)]

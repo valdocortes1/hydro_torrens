@@ -22,10 +22,13 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime
+import logging
 import math
 import os
 import tempfile
 from typing import Any, Callable, Optional
+
+_LOGGER = logging.getLogger(__name__)
 
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor, QFont, QFontDatabase
@@ -232,8 +235,8 @@ def _pick_font_family() -> str:
             if candidate in available:
                 _CACHED_FONT_FAMILY = candidate
                 return candidate
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOGGER.debug("No se pudo consultar QFontDatabase: %s", exc)
     _CACHED_FONT_FAMILY = "Sans Serif"
     return _CACHED_FONT_FAMILY
 
@@ -821,8 +824,8 @@ def _build_versatiles_muted_basemap(
             return None
         try:
             lyr.setLabelsEnabled(True)
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOGGER.debug("Etiquetado vectorial no soportado en capa base: %s", exc)
         return lyr
     except Exception as err:
         if log_callback:
@@ -1052,8 +1055,8 @@ class ReportMapGenerator:
             legend.rstyle(QgsLegendStyle.Style.SymbolLabel).setTextFormat(
                 _make_text_format(6.6, spec["text"], bold=False)
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOGGER.debug("Formato de leyenda principal opcional omitido: %s", exc)
 
         legend.setSymbolWidth(4.5)
         legend.setSymbolHeight(2.6)
@@ -1082,8 +1085,8 @@ class ReportMapGenerator:
                 legend.rstyle(QgsLegendStyle.Style.SymbolLabel).setTextFormat(
                     _make_text_format(6.0, spec["text"], bold=False)
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug("Formato compacto de leyenda opcional omitido: %s", exc)
 
         legend.attemptMove(QgsLayoutPoint(x, y, Qgis.LayoutUnit.Millimeters))
         legend.attemptResize(QgsLayoutSize(w, max_h, Qgis.LayoutUnit.Millimeters))
@@ -1485,17 +1488,17 @@ class ReportMapGenerator:
                     pdf_cfg.forceVectorOutput = False
                     if exporter.exportToPdf(p_pdf, pdf_cfg) == QgsLayoutExporter.ExportResult.Success:
                         pdf_path = p_pdf
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOGGER.debug("Exportación PDF opcional omitida: %s", exc)
         finally:
             try:
                 layout.clear()
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug("Limpieza de QgsPrintLayout omitida: %s", exc)
             try:
                 tmp_proj.clear()
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug("Limpieza de QgsProject temporal omitida: %s", exc)
             import gc
             gc.collect()
 
@@ -1738,8 +1741,8 @@ class ReportMapGenerator:
                     HydrologySymbology.style_land_cover(clc)
                     try:
                         clc.setOpacity(0.84)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        _LOGGER.debug("Opacidad de capa CLC opcional omitida: %s", exc)
 
                     layers: list[Any] = []
                     legend_layers: list[Any] = []

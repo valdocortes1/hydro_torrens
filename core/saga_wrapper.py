@@ -12,12 +12,14 @@
 -------------------------------------------------------------------------------
 """
 
+import logging
 import os
 import shutil
-import subprocess
 import tempfile
-from qgis.PyQt.QtCore import QCoreApplication
+from qgis.PyQt.QtCore import QCoreApplication, QProcess
 from qgis.core import QgsMessageLog, Qgis
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class SAGALocator:
@@ -154,22 +156,22 @@ class SAGAHydrologyWrapper:
         return dst_shp
 
     def _run_saga_command(self, cmd, log_callback=None, log_prefix="[SAGA]"):
-        """Ejecuta saga_cmd filtrando líneas de porcentaje puro (%) y detectando fallos fatales."""
+        """Ejecuta saga_cmd mediante QProcess nativo de Qt6, filtrando ruido y detectando fallos fatales."""
         import re
         tool_tag = " ".join(cmd[1:3]) if len(cmd) >= 3 else os.path.basename(cmd[0])
         if log_callback:
             log_callback(f"{log_prefix} Ejecutando módulo {tool_tag}...")
 
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            bufsize=1,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-        )
+        program = str(cmd[0])
+        args = [str(a) for a in cmd[1:]]
+
+        proc = QProcess()
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        proc.start(program, args)
+        if not proc.waitForStarted(30_000):
+            raise RuntimeError(
+                f"No se pudo iniciar el proceso SAGA ({tool_tag}): {proc.errorString()}"
+            )
 
         pct_re = re.compile(r"^\s*\d{1,3}(?:\.\d+)?\s*%?\s*$")
         banner_re = re.compile(r"^[\s_\-=#:*\.]{4,}$")
@@ -191,41 +193,48 @@ class SAGAHydrologyWrapper:
 
         last_err_lines: list[str] = []
         fatal_detected: list[str] = []
-        try:
-            for line in iter(process.stdout.readline, ''):
-                if not line:
-                    continue
-                clean_line = line.strip()
-                if not clean_line:
-                    continue
-                if pct_re.match(clean_line) or banner_re.match(clean_line):
-                    QCoreApplication.processEvents()
-                    continue
-                if any(clean_line.startswith(p) for p in noise_prefixes):
-                    QCoreApplication.processEvents()
-                    continue
-                low = clean_line.lower()
-                last_err_lines.append(clean_line)
-                if len(last_err_lines) > 10:
-                    last_err_lines.pop(0)
-                if any(m in low for m in fatal_markers):
-                    fatal_detected.append(clean_line)
-                if log_callback and ("error" in low or "failed" in low or "warning" in low):
-                    log_callback(f"{log_prefix} {clean_line}")
-                QCoreApplication.processEvents()
-        finally:
-            if process.stdout is not None:
-                try:
-                    process.stdout.close()
-                except Exception:
-                    pass
-            process.wait()
+        pending_buf = ""
 
-        if process.returncode != 0 or fatal_detected:
+        def _handle_line(raw_line: str) -> None:
+            clean_line = raw_line.strip()
+            if not clean_line:
+                return
+            if pct_re.match(clean_line) or banner_re.match(clean_line):
+                return
+            if any(clean_line.startswith(p) for p in noise_prefixes):
+                return
+            low = clean_line.lower()
+            last_err_lines.append(clean_line)
+            if len(last_err_lines) > 10:
+                last_err_lines.pop(0)
+            if any(m in low for m in fatal_markers):
+                fatal_detected.append(clean_line)
+            if log_callback and ("error" in low or "failed" in low or "warning" in low):
+                log_callback(f"{log_prefix} {clean_line}")
+
+        while proc.state() != QProcess.ProcessState.NotRunning:
+            proc.waitForReadyRead(100)
+            chunk = bytes(proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+            if chunk:
+                pending_buf += chunk
+                while "\n" in pending_buf:
+                    line, pending_buf = pending_buf.split("\n", 1)
+                    _handle_line(line)
+            QCoreApplication.processEvents()
+
+        tail_chunk = bytes(proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+        if tail_chunk:
+            pending_buf += tail_chunk
+        for rem_line in pending_buf.splitlines():
+            _handle_line(rem_line)
+
+        exit_code = proc.exitCode()
+        crashed = proc.exitStatus() != QProcess.ExitStatus.NormalExit
+        if crashed or exit_code != 0 or fatal_detected:
             detail_src = fatal_detected or last_err_lines[-4:]
             tail = " | ".join(detail_src[-4:])
             raise RuntimeError(
-                f"Error en SAGA CMD ({tool_tag}, código {process.returncode}). "
+                f"Error en SAGA CMD ({tool_tag}, código {exit_code}). "
                 f"Detalle: {tail or 'sin salida'}"
             )
         if log_callback:
@@ -241,33 +250,22 @@ class SAGAHydrologyWrapper:
 
         self._purge_outputs(tif_path)
 
-        # Preferir gdal.Translate en proceso (inmune a rutas con acentos/espacios en Windows)
+        # gdal.Translate en proceso (nativo en OSGeo4W/QGIS e inmune a acentos/espacios en Windows)
+        translate_err = None
         try:
             from osgeo import gdal
             ds = gdal.Translate(tif_path, sdat_path, format="GTiff")
             if ds is not None:
                 ds = None
-        except Exception:
-            pass
+        except Exception as exc:
+            translate_err = exc
+            _LOGGER.debug("gdal.Translate falló en %s -> %s: %s", sdat_path, tif_path, exc)
 
         if not os.path.isfile(tif_path) or os.path.getsize(tif_path) <= 0:
-            gdal_bin = shutil.which("gdal_translate") or r"C:\OSGeo4W\bin\gdal_translate.exe"
-            cmd_gdal = [gdal_bin, "-of", "GTiff", sdat_path, tif_path]
-            res = subprocess.run(
-                cmd_gdal,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
+            detail = f" ({translate_err})" if translate_err else ""
+            raise FileNotFoundError(
+                f"GDAL no pudo escribir el archivo GeoTIFF en: {tif_path}{detail}"
             )
-            if res.returncode != 0:
-                raise RuntimeError(
-                    f"gdal_translate falló al escribir {tif_path}: {(res.stderr or res.stdout or '').strip()}"
-                )
-
-        if not os.path.isfile(tif_path) or os.path.getsize(tif_path) <= 0:
-            raise FileNotFoundError(f"GDAL no pudo escribir el archivo GeoTIFF en: {tif_path}")
 
         return tif_path
 

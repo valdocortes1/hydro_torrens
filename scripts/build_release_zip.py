@@ -119,10 +119,13 @@ def build_zip() -> Path:
     # Verificación posterior del archivo ZIP generado
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = zf.namelist()
-        assert f"{TOP_FOLDER}/metadata.txt" in names, "metadata.txt ausente en el ZIP"
-        assert f"{TOP_FOLDER}/__init__.py" in names, "__init__.py ausente en el ZIP"
+        if f"{TOP_FOLDER}/metadata.txt" not in names:
+            raise RuntimeError("metadata.txt ausente en el ZIP")
+        if f"{TOP_FOLDER}/__init__.py" not in names:
+            raise RuntimeError("__init__.py ausente en el ZIP")
         bad = [n for n in names if "__pycache__" in n or n.endswith(".pyc")]
-        assert not bad, f"Archivos compilados encontrados en ZIP: {bad[:5]}"
+        if bad:
+            raise RuntimeError(f"Archivos compilados encontrados en ZIP: {bad[:5]}")
 
     print(f"[OK] Paquete QGIS generado: {zip_path}")
     print(f"     Versión: {version} | Archivos: {files_added}")
