@@ -1,8 +1,9 @@
 # HydroTorrens — Complemento Integral de Hidrología de Cuencas y Cartografía para QGIS 4
 
-> **Idioma de la documentación:** **Español** (actual) | [English (Official QGIS Repository README)](README.md)
+> **Idioma de la documentación:** **Español** (actual) | [English (Official QGIS Repository README)](README.md)  
+> **Manual Interactivo Paso a Paso (ES / EN):** [https://valdocortes1.github.io/hydro_torrens/](https://valdocortes1.github.io/hydro_torrens/) *(también accesible desde el botón **`? Tutorial`** dentro de HydroTorrens)*
 
-**HydroTorrens** es un complemento nativo en **PyQGIS 4 / Qt6** diseñado para automatizar flujos completos de hidrología superficial a partir de Modelos Digitales de Elevación (MDE), integrando geomorfometría cuantitativa, coberturas de la tierra ($CN$ y $C(T_r)$), análisis de frecuencias de precipitación extrema, hidrogramas unitarios sintéticos y cartografía automatizada de alta resolución mediante `QgsPrintLayout`.
+**HydroTorrens** es un complemento nativo en **PyQGIS 4 / Qt6** bilingüe (**ES ⇄ EN**) diseñado para automatizar flujos completos de hidrología superficial a partir de Modelos Digitales de Elevación (MDE), integrando geomorfometría cuantitativa, hidráulica de drenaje urbano/mixto, coberturas de la tierra (Híbrido Alta Resolución ESA WorldCover 10 m + OSM por defecto, $CN$ y $C(T_r)$), análisis de frecuencias de precipitación extrema, hidrogramas unitarios sintéticos y cartografía automatizada de alta resolución mediante `QgsPrintLayout`.
 
 ---
 
@@ -100,7 +101,9 @@ Calcula **55 parámetros en 7 grupos** (`core/morphometrics.py`):
 4. **Red hídrica y cauce principal:** longitud total $L_t$, densidad de drenaje $D_d$, frecuencia $F_s$, textura $D_t$ (Smith, 1950), bifurcación $R_b$ (Strahler, 1964), longitud del cauce principal $L_c$, sinuosidad (Schumm, 1963), distancia al centroide $L_{ca}$, **pendiente compensada por Regresión Lineal (RL)** y **pendiente hidráulica equivalente de Taylor y Schwarz (1952)**:
    $$S_{\text{TS}} = \left(\frac{\sum L_i}{\sum L_i / \sqrt{S_i}}\right)^2$$
 5. **Curva de Área Umbral ($S$–$A$) y Sensibilidad $D_d(A_u)$:** analiza la relación bi-logarítmica pendiente–área acumulada (Tarboton et al., 1991; Montgomery & Dietrich, 1992) bajo la ley de Flint (1974), $S = k_s\,A^{-\theta}$ ($\theta > 0$ obligatorio). En MDEs finos ($\le 5\text{ m}$) con *knickpoints* o drenaje urbano, filtra picos secundarios y adopta la referencia operativa del codo de $D_d(A_u)$ conservando la rama fluvial completa.
-6. **Tiempos de Concentración ($T_c$):** unifica en **minutos** más de 10 ecuaciones empíricas (Kirpich, Giandotti, Témez, California Culverts, Johnstone & Cross, Passini, Ventura, Bransby-Williams, Vélez & Botero, USDA-NRCS Lag con $CN$), excluye formulaciones fuera de su dominio físico para calcular la mediana de consenso y estima la constante preliminar de almacenamiento lineal de Clark ($R$).
+6. **Tiempos de Concentración ($T_c$) e Hidráulica de Drenaje Urbano Opcional (`core/urban_network.py`):** unifica en **minutos** más de 10 ecuaciones empíricas (Kirpich, Giandotti, Témez, California Culverts, Johnstone & Cross, Passini, Ventura, Bransby-Williams, Vélez & Botero, USDA-NRCS Lag con $CN$), excluye formulaciones fuera de su dominio físico para calcular la mediana de consenso y estima la constante preliminar de almacenamiento lineal de Clark ($R$). Para **cuencas urbanas o semiurbanas**, el Paso 4 incluye un selector progresivo en 2 niveles (manteniendo *Natural D8* por defecto):
+   - **Nivel 1 (Estimación rápida sin catastro):** calcula $T_c = t_e + L/(60\,V)$ por Manning en sección circular, rectangular/*box-culvert* o trapezoidal a llenado parcial ($y/D$, RAS Art. 141), con pérdidas menores agregadas en pozos (**FHWA HEC-22**, $h_m = K_m V^2/2g$) y longitud/cotas de batea opcionales.
+   - **Nivel 2 (Red pluvial ramificada por tramos — Excel `.xlsx` / CSV):** incluye botón para descargar plantilla `.xlsx` oficial, resuelve Manning + HEC-22 tramo a tramo sobre el grafo dirigido, halla automáticamente la **ruta hidráulica crítica** ($\max T_c$, aunque difiera del ramal más largo en metros), emite alertas normativas **RAS Art. 142** y propaga el $T_c$ urbano adoptado al Paso 6.
 
 ---
 

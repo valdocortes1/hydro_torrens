@@ -32,6 +32,7 @@ from matplotlib.figure import Figure
 
 from .clc_colors import get_clc_color, normalize_clc_code
 from .hybrid_land_cover import CLC_NAMES_NIVEL1_2
+from .i18n import localize_matplotlib_figure, localize_report_html
 from .report_math import (
     MAP_LIGHTBOX_HTML,
     MAP_PLATE_CSS,
@@ -52,6 +53,7 @@ _LEVEL1_COLORS: dict[str, str] = {
 
 
 def _fig_to_b64(fig: Figure, dpi: int = 300) -> str:
+    localize_matplotlib_figure(fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="#ffffff")
     buf.seek(0)
@@ -652,7 +654,7 @@ class LandCoverReportBuilder:
 
         ref_num = str(4 + (1 if cn_active else 0) + (1 if c_active else 0))
 
-        return f"""<!DOCTYPE html>
+        return localize_report_html(f"""<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1078,7 +1080,7 @@ th.num, td.num {{
 {lightbox_html}
 </body>
 </html>
-"""
+""")
 
     @classmethod
     def write_report(

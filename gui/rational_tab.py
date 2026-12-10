@@ -245,6 +245,69 @@ class RationalTab(QWidget):
         )
         form_uh.addRow(QLabel("Duración tormenta:"), self.cbo_uh_duration)
 
+        # Hidrograma Compuesto Mixto (Urbano + Natural desagregado por CN y Tc)
+        self.chk_mixed_composite = QCheckBox(
+            "Hidrograma Compuesto Mixto (Urbano + Natural por CN y desfase Δt)", self
+        )
+        self.chk_mixed_composite.setChecked(False)
+        self.chk_mixed_composite.setToolTip(
+            "Modela por separado la subcuenca natural y la red pluvial urbana bajo la misma lluvia P(t):\n"
+            "Q_total(t) = Q_natural(t) + Q_urbano(t − Δt_cauce) (NRCS NEH-630 Cap. 10).\n"
+            "Se prellena automáticamente con los Pasos 3 (CLC urbano/natural) y 4 (Hidráulica Urbana)."
+        )
+        form_uh.addRow(QLabel("Cuenca mixta:"), self.chk_mixed_composite)
+
+        self.w_mixed_cfg = QWidget(self)
+        mix_lay = QVBoxLayout(self.w_mixed_cfg)
+        mix_lay.setContentsMargins(0, 0, 0, 0)
+        mix_lay.setSpacing(3)
+
+        mix_r1 = QHBoxLayout()
+        self.spn_mix_urb_pct = QDoubleSpinBox(self.w_mixed_cfg)
+        self.spn_mix_urb_pct.setRange(1.0, 99.0)
+        self.spn_mix_urb_pct.setDecimals(1)
+        self.spn_mix_urb_pct.setValue(30.0)
+        self.spn_mix_urb_pct.setSuffix(" %")
+        self.spn_mix_cn_urb = QDoubleSpinBox(self.w_mixed_cfg)
+        self.spn_mix_cn_urb.setRange(50.0, 99.0)
+        self.spn_mix_cn_urb.setDecimals(1)
+        self.spn_mix_cn_urb.setValue(90.0)
+        self.spn_mix_cn_nat = QDoubleSpinBox(self.w_mixed_cfg)
+        self.spn_mix_cn_nat.setRange(30.0, 98.0)
+        self.spn_mix_cn_nat.setDecimals(1)
+        self.spn_mix_cn_nat.setValue(70.0)
+        mix_r1.addWidget(QLabel("% Urb:"))
+        mix_r1.addWidget(self.spn_mix_urb_pct)
+        mix_r1.addWidget(QLabel("CN urb:"))
+        mix_r1.addWidget(self.spn_mix_cn_urb)
+        mix_r1.addWidget(QLabel("CN nat:"))
+        mix_r1.addWidget(self.spn_mix_cn_nat)
+        mix_lay.addLayout(mix_r1)
+
+        mix_r2 = QHBoxLayout()
+        self.spn_mix_tc_urb = QDoubleSpinBox(self.w_mixed_cfg)
+        self.spn_mix_tc_urb.setRange(1.0, 600.0)
+        self.spn_mix_tc_urb.setDecimals(2)
+        self.spn_mix_tc_urb.setValue(15.0)
+        self.spn_mix_tc_urb.setSuffix(" min")
+        self.spn_mix_lag_ch = QDoubleSpinBox(self.w_mixed_cfg)
+        self.spn_mix_lag_ch.setRange(0.0, 600.0)
+        self.spn_mix_lag_ch.setDecimals(2)
+        self.spn_mix_lag_ch.setValue(0.0)
+        self.spn_mix_lag_ch.setSuffix(" min")
+        self.spn_mix_lag_ch.setToolTip(
+            "Tiempo de tránsito Δt en el tramo de cauce D8 aguas abajo del punto de descarga pluvial."
+        )
+        mix_r2.addWidget(QLabel("Tc urb:"))
+        mix_r2.addWidget(self.spn_mix_tc_urb)
+        mix_r2.addWidget(QLabel("Δt cauce:"))
+        mix_r2.addWidget(self.spn_mix_lag_ch)
+        mix_r2.addStretch(1)
+        mix_lay.addLayout(mix_r2)
+
+        self.w_mixed_cfg.setVisible(False)
+        form_uh.addRow(QLabel(""), self.w_mixed_cfg)
+
         self.lbl_uh_source_info = QLabel(
             "CN y curva tiempo–área MDE se heredan automáticamente de los Pasos 3 y 4."
         )
@@ -300,6 +363,7 @@ class RationalTab(QWidget):
         self.cbo_chart_mode.addItem("Curva de Caudales Pico Qp(Tr)", "qp_curve")
         self.cbo_chart_mode.addItem("Hietograma de Diseño P(t) y Pe(t)", "hyetograph")
         self.cbo_chart_mode.addItem("Hidrogramas de Crecida Q(t) + Pe(t)", "flood_hydrograph")
+        self.cbo_chart_mode.addItem("Hidrograma Compuesto Mixto (Q_nat + Q_urb)", "mixed_composite")
         self.cbo_chart_mode.addItem("Hidrogramas Unitarios (1 mm)", "unit_hydrographs")
         self.cbo_chart_tr = QComboBox(self)
         for tr_v in RETURN_PERIODS:
@@ -330,6 +394,7 @@ class RationalTab(QWidget):
 
         self.cbo_c_mode.currentIndexChanged.connect(self._sync_controls)
         self.chk_enable_uh.toggled.connect(self._sync_controls)
+        self.chk_mixed_composite.toggled.connect(self._sync_controls)
         self.cbo_chart_mode.currentIndexChanged.connect(self._on_chart_selector_changed)
         self.cbo_chart_tr.currentIndexChanged.connect(self._redraw_chart)
         self.btn_run_rational.clicked.connect(self.run_requested.emit)
@@ -342,6 +407,7 @@ class RationalTab(QWidget):
         idle = not self._is_running
         is_manual = (self.cbo_c_mode.currentData() == "manual_const")
         uh_on = self.chk_enable_uh.isChecked()
+        mix_on = uh_on and self.chk_mixed_composite.isChecked()
         self.spn_tc_min.setEnabled(idle)
         self.txt_tc_note.setEnabled(idle)
         self.spn_slope_pct.setEnabled(idle)
@@ -349,13 +415,16 @@ class RationalTab(QWidget):
         self.spn_c_manual.setEnabled(idle and is_manual)
         self.cbo_idf_primary.setEnabled(idle)
         self.chk_enable_uh.setEnabled(idle)
-        for w in (self.spn_uh_cn, self.cbo_uh_amc, self.cbo_uh_ia, self.cbo_uh_prf, self.spn_uh_ct, self.spn_uh_cp, self.spn_uh_r, self.cbo_uh_duration):
+        for w in (self.spn_uh_cn, self.cbo_uh_amc, self.cbo_uh_ia, self.cbo_uh_prf, self.spn_uh_ct, self.spn_uh_cp, self.spn_uh_r, self.cbo_uh_duration, self.chk_mixed_composite):
             w.setEnabled(idle and uh_on)
+        self.w_mixed_cfg.setVisible(mix_on)
+        for w in (self.spn_mix_urb_pct, self.spn_mix_cn_urb, self.spn_mix_cn_nat, self.spn_mix_tc_urb, self.spn_mix_lag_ch):
+            w.setEnabled(idle and mix_on)
         self.btn_run_rational.setEnabled(self._ready and idle)
 
     def _on_chart_selector_changed(self):
         self.cbo_chart_tr.setEnabled(
-            self.cbo_chart_mode.currentData() in ("flood_hydrograph", "hyetograph")
+            self.cbo_chart_mode.currentData() in ("flood_hydrograph", "hyetograph", "mixed_composite")
         )
         self._redraw_chart()
 
@@ -394,7 +463,30 @@ class RationalTab(QWidget):
 
         tc_block = (morpho_payload or {}).get("time_of_concentration") or {}
         tc_summ = tc_block.get("summary") or {}
-        if tc_summ.get("median_minutes"):
+        urb_hyd = (morpho_payload or {}).get("urban_hydraulics") or {}
+        comb_ch = urb_hyd.get("combined_channel") or {}
+        if tc_summ.get("adopted_source") == "mixed_parallel" and tc_summ.get("median_minutes"):
+            med = float(tc_summ["median_minutes"])
+            urb = float(tc_summ.get("urban_tc_minutes") or med)
+            lag_c = float(urb_hyd.get("lag_channel_min") or 0.0)
+            self.lbl_tc_reference.setText(
+                f"Referencia Paso 4 (Cuenca Mixta): Tc Natural = {med:.2f} min · "
+                f"Tc Red Urbana = {urb:.2f} min · Δt cauce = {lag_c:.2f} min."
+            )
+            if self._last_result is None:
+                self.spn_tc_min.setValue(round(med, 2))
+        elif tc_summ.get("urban_tc_minutes"):
+            urb = float(tc_summ["urban_tc_minutes"])
+            med = float(tc_summ.get("median_minutes", urb))
+            mn = float(tc_summ.get("min_minutes", med))
+            mx = float(tc_summ.get("max_minutes", med))
+            self.lbl_tc_reference.setText(
+                f"Referencia Paso 4 (Cuenca Urbana): Tc Hidráulico = {urb:.2f} min · "
+                f"Mediana empírica = {med:.2f} min (rango {mn:.1f}–{mx:.1f} min)."
+            )
+            if self._last_result is None:
+                self.spn_tc_min.setValue(round(urb, 2))
+        elif tc_summ.get("median_minutes"):
             med = float(tc_summ["median_minutes"])
             mn = float(tc_summ.get("min_minutes", med))
             mx = float(tc_summ.get("max_minutes", med))
@@ -418,10 +510,30 @@ class RationalTab(QWidget):
                 "Sin C de Suárez (2001) en Paso 3 (actívalo en Paso 3 o usa «Valor C constante manual»)."
             )
 
-        # Heredar CN del Paso 3 y verificar histograma MDE para Clark
+        # Heredar CN del Paso 3, desagregación Urbano/Natural y verificar histograma MDE para Clark
         has_cn = bool(cn_summary and cn_summary.get("enabled") and cn_summary.get("cn_amc2") is not None)
         if has_cn and self._last_result is None:
             self.spn_uh_cn.setValue(round(float(cn_summary["cn_amc2"]), 2))
+            split = cn_summary.get("urban_natural_split") or {}
+            if split.get("pct_urban") is not None and 1.0 <= float(split["pct_urban"]) <= 99.0:
+                self.spn_mix_urb_pct.setValue(round(float(split["pct_urban"]), 1))
+            if split.get("cn_urban_amc2") is not None:
+                self.spn_mix_cn_urb.setValue(round(float(split["cn_urban_amc2"]), 1))
+            if split.get("cn_natural_amc2") is not None:
+                self.spn_mix_cn_nat.setValue(round(float(split["cn_natural_amc2"]), 1))
+            if urb_hyd.get("enabled"):
+                u_tc = float(urb_hyd.get("tc_network_only_min") or urb_hyd.get("tc_urban_min") or 15.0)
+                self.spn_mix_tc_urb.setValue(round(u_tc, 2))
+                self.spn_mix_lag_ch.setValue(round(float(urb_hyd.get("lag_channel_min") or 0.0), 2))
+                if split.get("is_mixed") or comb_ch.get("topology") == "parallel_mixed":
+                    self.chk_mixed_composite.setChecked(True)
+        elif urb_hyd.get("enabled") and self._last_result is None:
+            u_tc = float(urb_hyd.get("tc_network_only_min") or urb_hyd.get("tc_urban_min") or 15.0)
+            self.spn_mix_tc_urb.setValue(round(u_tc, 2))
+            self.spn_mix_lag_ch.setValue(round(float(urb_hyd.get("lag_channel_min") or 0.0), 2))
+            if comb_ch.get("topology") == "parallel_mixed":
+                self.chk_mixed_composite.setChecked(True)
+
         ta_hist = (morpho_payload or {}).get("time_area_histogram") or {}
         ta_txt = (
             f"Clark usará histograma distancia–área real del MDE ({ta_hist.get('n_cells', 0)} celdas)"
@@ -477,6 +589,17 @@ class RationalTab(QWidget):
 
     def get_inputs(self) -> dict:
         r_val = float(self.spn_uh_r.value())
+        mixed_cfg = None
+        if self.chk_enable_uh.isChecked() and self.chk_mixed_composite.isChecked():
+            mixed_cfg = {
+                "enabled": True,
+                "urban_pct": float(self.spn_mix_urb_pct.value()),
+                "cn_urban_amc2": float(self.spn_mix_cn_urb.value()),
+                "cn_natural_amc2": float(self.spn_mix_cn_nat.value()),
+                "tc_urban_min": float(self.spn_mix_tc_urb.value()),
+                "tc_natural_min": float(self.spn_tc_min.value()),
+                "lag_channel_min": float(self.spn_mix_lag_ch.value()),
+            }
         return {
             "tc_min": float(self.spn_tc_min.value()),
             "tc_note": self.txt_tc_note.text().strip(),
@@ -493,6 +616,7 @@ class RationalTab(QWidget):
             "uh_snyder_cp": float(self.spn_uh_cp.value()),
             "uh_clark_r_min": r_val if r_val > 0.0 else None,
             "uh_storm_duration_min": self.cbo_uh_duration.currentData(),
+            "mixed_config": mixed_cfg,
         }
 
     def clear_results(self):
@@ -519,11 +643,16 @@ class RationalTab(QWidget):
         uh = result.get("unit_hydrographs") or {}
         has_uh = bool(uh.get("enabled") and uh.get("peak_rows"))
         uh_by_tr = {r["tr"]: r for r in (uh.get("peak_rows") or [])}
+        mix = uh.get("mixed_composite") or {}
+        has_mix = bool(mix.get("enabled") and mix.get("peak_rows"))
+        mix_by_tr = {r["tr"]: r for r in (mix.get("peak_rows") or [])}
 
         headers = ["Tr\n(años)", "C(Tr)", "i\n(mm/h)", "Q Racional\n(m³/s)"]
         if has_uh:
             prf_lbl = (uh.get("unit_hydrographs") or {}).get("scs_uh", {}).get("prf", 484)
             headers += [f"HU SCS\nPRF={prf_lbl}", "HU Snyder\n(m³/s)", "HU Clark\n(m³/s)", "Vol.\n(hm³)"]
+        if has_mix:
+            headers.append("Q Mixto\n(m³/s)")
         if has_bz:
             headers.append("Bürkli-Z.\n(m³/s)")
         if has_emp:
@@ -556,6 +685,9 @@ class RationalTab(QWidget):
                     ]
                 else:
                     vals += ["—", "—", "—", "—"]
+            if has_mix:
+                mr = mix_by_tr.get(r["tr"])
+                vals.append(f"{mr['q_composite_m3s']:.2f}" if mr else "—")
             if has_bz:
                 vals.append(f"{r['q_bz_m3s']:.2f}" if r.get("q_bz_m3s") is not None else "—")
             if has_emp:
@@ -722,6 +854,53 @@ class RationalTab(QWidget):
                 self.canvas_q.draw()
                 return
 
+        if mode == "mixed_composite" and has_uh:
+            mix = uh.get("mixed_composite") or {}
+            tr_sel = str(self.cbo_chart_tr.currentData() or 100)
+            m_entry = (mix.get("hydrographs_by_tr") or {}).get(tr_sel)
+            ax = self.fig_q.add_subplot(111)
+            if mix.get("enabled") and m_entry:
+                t_h = [t / 60.0 for t in m_entry["times_min"]]
+                q_tot = m_entry["q_total_m3s"]
+                q_nat = m_entry["q_natural_m3s"]
+                q_urb = m_entry["q_urban_m3s"]
+                max_q = max(m_entry["q_peak_total_m3s"], 1e-6)
+                t_cut_h = max((mix.get("storm_duration_min", 180.0) / 60.0) * 1.35, 1.5)
+                pk_i = int(max(range(len(q_tot)), key=lambda i: q_tot[i])) if q_tot else 0
+                for j in range(len(q_tot) - 1, pk_i, -1):
+                    if q_tot[j] >= 0.02 * max_q:
+                        t_cut_h = max(t_cut_h, t_h[j] * 1.08)
+                        break
+
+                ax.plot(t_h, q_tot, "-", color="#0072b2", linewidth=2.2, label=f"Q total compuesto (Qp={m_entry['q_peak_total_m3s']:.2f} m³/s)")
+                ax.fill_between(t_h, q_tot, alpha=0.08, color="#0072b2")
+                ax.plot(t_h, q_nat, "--", color="#009e73", linewidth=1.7, label=f"Q natural ({mix['natural_pct']:.0f}%, CN={mix['cn_natural_amc2']:.0f}, Qp={m_entry['q_peak_natural_m3s']:.2f})")
+                ax.plot(t_h, q_urb, "-.", color="#d55e00", linewidth=1.7, label=f"Q urbano ({mix['urban_pct']:.0f}%, CN={mix['cn_urban_amc2']:.0f}, Δt={mix['lag_channel_min']:.1f}m, Qp={m_entry['q_peak_urban_m3s']:.2f})")
+                if m_entry.get("is_bimodal") and len(m_entry.get("peaks") or []) >= 2:
+                    pks = m_entry["peaks"][:2]
+                    ax.scatter([p["t_min"] / 60.0 for p in pks], [p["q_m3s"] for p in pks], s=32, color="#0f172a", zorder=5)
+                    ax.set_title(f"Hidrograma Compuesto Mixto (Bimodal) · Tr = {tr_sel} a", fontsize=8.3)
+                else:
+                    ax.set_title(f"Hidrograma Compuesto Mixto · Tr = {tr_sel} a", fontsize=8.3)
+                ax.set_xlim(0.0, t_cut_h)
+                ax.set_ylim(bottom=0.0)
+                ax.set_xlabel("Tiempo (h)", fontsize=7.8)
+                ax.set_ylabel("Caudal Q (m³/s)", fontsize=7.8)
+                ax.tick_params(labelsize=7.2)
+                ax.grid(True, linestyle="--", alpha=0.3)
+                ax.legend(fontsize=6.2, loc="upper right")
+                ax.spines["top"].set_visible(False)
+                ax.spines["right"].set_visible(False)
+            else:
+                ax.text(
+                    0.5, 0.5,
+                    "Activa «Hidrograma Compuesto Mixto»\nen los parámetros de HU y recalcula.",
+                    ha="center", va="center", fontsize=8.2, color="#64748b",
+                )
+                ax.axis("off")
+            self.canvas_q.draw()
+            return
+
         if mode == "unit_hydrographs" and has_uh:
             uhs = uh.get("unit_hydrographs") or {}
             ax = self.fig_q.add_subplot(111)
@@ -780,8 +959,11 @@ class RationalTab(QWidget):
         s_by_tr = {r["tr"]: r for r in (self._last_result.get("secondary_rows") or [])}
         uh = self._last_result.get("unit_hydrographs") or {}
         uh_by_tr = {r["tr"]: r for r in (uh.get("peak_rows") or [])}
+        mix = uh.get("mixed_composite") or {}
+        mix_by_tr = {r["tr"]: r for r in (mix.get("peak_rows") or [])}
         has_sec = bool(s_by_tr)
         has_uh = bool(uh_by_tr)
+        has_mix = bool(mix.get("enabled") and mix_by_tr)
         try:
             with open(path, "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
@@ -791,6 +973,8 @@ class RationalTab(QWidget):
                 ]
                 if has_uh:
                     hdr += ["P_tormenta_mm", "Pe_SCS_mm", "Q_HU_SCS_m3s", "Q_HU_Snyder_m3s", "Q_HU_Clark_m3s", "Volumen_hm3"]
+                if has_mix:
+                    hdr += ["Q_Mixto_Natural_m3s", "Q_Mixto_Urbano_m3s", "Q_Mixto_Compuesto_m3s"]
                 if has_sec:
                     hdr += ["i_Comp_mm_h", "Q_Racional_Comp_m3s"]
                 w.writerow(hdr)
@@ -812,6 +996,16 @@ class RationalTab(QWidget):
                             ]
                         else:
                             row += ["", "", "", "", "", ""]
+                    if has_mix:
+                        mr = mix_by_tr.get(r["tr"])
+                        if mr:
+                            row += [
+                                f"{mr['q_natural_m3s']:.4f}",
+                                f"{mr['q_urban_m3s']:.4f}",
+                                f"{mr['q_composite_m3s']:.4f}",
+                            ]
+                        else:
+                            row += ["", "", ""]
                     if has_sec:
                         sr = s_by_tr.get(r["tr"])
                         row += [f"{sr['i_mm_h']:.3f}", f"{sr['q_m3s']:.4f}"] if sr else ["", ""]
@@ -828,6 +1022,8 @@ class RationalTab(QWidget):
             return
         tr_sel = str(self.cbo_chart_tr.currentData() or 100)
         entry = by_tr.get(tr_sel) or next(iter(by_tr.values()))
+        mix = uh.get("mixed_composite") or {}
+        m_entry = (mix.get("hydrographs_by_tr") or {}).get(str(entry["tr"])) if mix.get("enabled") else None
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Exportar Hidrograma Q(t) para HEC-RAS / Iber",
@@ -837,23 +1033,35 @@ class RationalTab(QWidget):
         if not path:
             return
         try:
+            import numpy as np
             h_scs = entry["scs_uh"]
             h_sny = entry["snyder_uh"]
             h_clk = entry["clark_uh"]
             dt_m = float(uh.get("dt_min", 10.0))
             n_max = max(len(h_scs["q_m3s"]), len(h_sny["q_m3s"]), len(h_clk["q_m3s"]))
+            t_grid = [i * dt_m for i in range(n_max)]
+            if m_entry:
+                mt = np.asarray(m_entry["times_min"], dtype=float)
+                mn = np.interp(t_grid, mt, m_entry["q_natural_m3s"], left=0.0, right=0.0)
+                mu = np.interp(t_grid, mt, m_entry["q_urban_m3s"], left=0.0, right=0.0)
+                mtot = np.interp(t_grid, mt, m_entry["q_total_m3s"], left=0.0, right=0.0)
             with open(path, "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
-                w.writerow(["Tiempo_min", "Tiempo_h", "Q_HU_Clark_m3s", "Q_HU_Snyder_m3s", "Q_HU_SCS_m3s"])
-                for i in range(n_max):
-                    t_m = i * dt_m
-                    w.writerow([
+                hdr = ["Tiempo_min", "Tiempo_h", "Q_HU_Clark_m3s", "Q_HU_Snyder_m3s", "Q_HU_SCS_m3s"]
+                if m_entry:
+                    hdr += ["Q_Mixto_Natural_m3s", "Q_Mixto_Urbano_m3s", "Q_Mixto_Total_m3s"]
+                w.writerow(hdr)
+                for i, t_m in enumerate(t_grid):
+                    row = [
                         f"{t_m:.2f}",
                         f"{t_m / 60.0:.4f}",
                         f"{h_clk['q_m3s'][i]:.4f}" if i < len(h_clk["q_m3s"]) else "0.0000",
                         f"{h_sny['q_m3s'][i]:.4f}" if i < len(h_sny["q_m3s"]) else "0.0000",
                         f"{h_scs['q_m3s'][i]:.4f}" if i < len(h_scs["q_m3s"]) else "0.0000",
-                    ])
+                    ]
+                    if m_entry:
+                        row += [f"{float(mn[i]):.4f}", f"{float(mu[i]):.4f}", f"{float(mtot[i]):.4f}"]
+                    w.writerow(row)
             QMessageBox.information(
                 self, "HydroTorrens",
                 f"Hidrograma Q(t) (Tr = {entry['tr']} años) exportado para HEC-RAS / Iber a:\n{path}"

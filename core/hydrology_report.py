@@ -37,6 +37,7 @@ from matplotlib.patches import Rectangle
 import numpy as np
 
 from .frequency_analysis import RETURN_PERIODS, l_moment_ratio_curves
+from .i18n import localize_matplotlib_figure, localize_report_html
 from .report_math import (
     MAP_LIGHTBOX_HTML,
     MAP_PLATE_CSS,
@@ -71,6 +72,7 @@ _QC_PLOT_COLORS: dict[str, str] = {
 
 
 def _fig_to_b64(fig: Figure, dpi: int = 300) -> str:
+    localize_matplotlib_figure(fig)
     FigureCanvasAgg(fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="#ffffff")
@@ -372,8 +374,14 @@ def _plot_station_heatmap_b64(code: str, hm_data: Optional[dict]) -> Optional[st
         for c in range(n_c):
             if mask[r, c]:
                 ax.add_patch(Rectangle((c - 0.5, r - 0.5), 1, 1, fill=False, edgecolor="#d55e00", linewidth=1.25))
+    from .i18n import is_english
     ax.set_xticks(range(12))
-    ax.set_xticklabels(["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"], fontsize=7.2)
+    month_lbls = (
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        if is_english()
+        else ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+    )
+    ax.set_xticklabels(month_lbls, fontsize=7.2)
     step = max(1, len(yrs) // 10)
     ax.set_yticks(range(0, len(yrs), step))
     ax.set_yticklabels([str(yrs[i]) for i in range(0, len(yrs), step)], fontsize=7.2)
@@ -1434,7 +1442,7 @@ class HydrologyReportBuilder:
             "y mapa de calor mensual, tabla completa AMS 24 h y ranking de las 11 distribuciones evaluadas."
         )
 
-        return f"""<!DOCTYPE html>
+        return localize_report_html(f"""<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -2148,7 +2156,7 @@ th.num, td.num {{
 {lightbox_html}
 </body>
 </html>
-"""
+""")
 
     @classmethod
     def write_report(

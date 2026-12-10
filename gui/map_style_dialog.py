@@ -29,6 +29,7 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
+from ..core.i18n import is_english, tr_text, translate_widget_tree
 from ..core.report_maps import (
     MAP_STYLE_ACADEMICO,
     MAP_STYLE_CONSULTORIA,
@@ -44,11 +45,11 @@ def format_map_style_button_label(prefs: Optional[dict] = None) -> str:
     """Devuelve texto compacto para el botón selector de estilo de mapa."""
     p = prefs or get_saved_map_prefs()
     if not p.get("include_maps", True):
-        return "Mapas: Desactivados"
+        return tr_text("Mapas: Desactivados")
     spec = MAP_STYLE_SPECS.get(p.get("style", MAP_STYLE_CONSULTORIA))
     short = spec["short_name"] if spec else "Consultoría Moderna"
     suffix = " · 400 DPI" if p.get("export_400dpi", True) else " · HTML"
-    return f"Mapa: {short}{suffix}"
+    return tr_text(f"Mapa: {short}{suffix}")
 
 
 def _render_style_preview_pixmap(style_key: str, width: int = 236, height: int = 152) -> QPixmap:
@@ -391,6 +392,9 @@ class MapStyleDialog(QDialog):
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+
+        if is_english():
+            translate_widget_tree(self, "en")
 
     def _on_card_selected(self, style_key: str) -> None:
         self._selected_style = style_key

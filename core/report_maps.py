@@ -28,6 +28,8 @@ import os
 import tempfile
 from typing import Any, Callable, Optional
 
+from .i18n import is_english, tr_text
+
 _LOGGER = logging.getLogger(__name__)
 
 from qgis.PyQt.QtCore import Qt
@@ -1130,6 +1132,19 @@ class ReportMapGenerator:
           }
         """
         spec = MAP_STYLE_SPECS.get(style_key, MAP_STYLE_SPECS[MAP_STYLE_CONSULTORIA])
+        en_mode = is_english()
+        if en_mode:
+            title = tr_text(title, "en")
+            subtitle = tr_text(subtitle, "en")
+            plate_code = tr_text(plate_code, "en")
+            inset_title = tr_text(inset_title, "en")
+            if extra_box_title:
+                extra_box_title = tr_text(extra_box_title, "en")
+            if extra_box_lines:
+                extra_box_lines = [tr_text(str(ln), "en") for ln in extra_box_lines]
+            for lyr in legend_layers:
+                if lyr is not None and lyr.name():
+                    lyr.setName(tr_text(lyr.name(), "en"))
         valid_layers = [lyr for lyr in map_layers if lyr is not None and lyr.isValid()]
         if not valid_layers or not extent or extent.isEmpty():
             return None
@@ -1321,7 +1336,8 @@ class ReportMapGenerator:
                 "#f1f5f9", stroke_hex=spec["primary"], stroke_mm=0.25,
             )
             _add_label(
-                layout, f"PLANCHA {plate_code.upper()} · {basin_name.upper()}",
+                layout,
+                f"{'PLATE' if en_mode else 'PLANCHA'} {plate_code.upper()} · {basin_name.upper()}",
                 panel_x + 2.0, inner_y + 1.6, panel_w - 4.0, 4.5,
                 size_pt=6.5, color_hex=spec["accent"], bold=True,
                 h_align=Qt.AlignmentFlag.AlignCenter,
@@ -1380,6 +1396,11 @@ class ReportMapGenerator:
 
         # Leyenda filtrada en el espacio disponible entre encabezado y bloque inferior
         legend_max_h = max(24.0, (inner_y + inner_h - footer_h - extra_h - 2.6) - cur_y)
+        legend_title_txt = (
+            ("LEGEND" if style_key == MAP_STYLE_NORMATIVO else "Legend")
+            if en_mode
+            else ("CONVENCIONES" if style_key == MAP_STYLE_NORMATIVO else "Leyenda")
+        )
         ReportMapGenerator._configure_legend(
             layout=layout,
             map_item=map_item,
@@ -1389,7 +1410,7 @@ class ReportMapGenerator:
             w=panel_w - 3.6,
             max_h=legend_max_h,
             style_key=style_key,
-            legend_title="CONVENCIONES" if style_key == MAP_STYLE_NORMATIVO else "Leyenda",
+            legend_title=legend_title_txt,
         )
 
         # Bloque inferior del panel: barra de escala + flecha de Norte + metadatos
@@ -1416,12 +1437,20 @@ class ReportMapGenerator:
                 "#f8fafc", stroke_hex=spec["primary"], stroke_mm=0.22,
             )
             fecha_str = datetime.now().strftime("%Y-%m-%d")
-            geo_txt = (
-                f"ESPECIFICACIONES GEODÉSICAS Y RÓTULO\n"
-                f"SRC: {crs_auth} ({crs_desc[:44]})\n"
-                f"Escala numérica: {scale_str}  |  Fecha: {fecha_str}\n"
-                f"Sistema: HydroTorrens · QGIS 4"
-            )
+            if en_mode:
+                geo_txt = (
+                    f"GEODETIC SPECIFICATIONS & TITLE BLOCK\n"
+                    f"CRS: {crs_auth} ({crs_desc[:44]})\n"
+                    f"Numeric scale: {scale_str}  |  Date: {fecha_str}\n"
+                    f"System: HydroTorrens · QGIS 4"
+                )
+            else:
+                geo_txt = (
+                    f"ESPECIFICACIONES GEODÉSICAS Y RÓTULO\n"
+                    f"SRC: {crs_auth} ({crs_desc[:44]})\n"
+                    f"Escala numérica: {scale_str}  |  Fecha: {fecha_str}\n"
+                    f"Sistema: HydroTorrens · QGIS 4"
+                )
             _add_label(
                 layout, geo_txt,
                 panel_x + 2.2, geo_y + 1.4, panel_w - 4.4, footer_h - 16.5,
@@ -1444,7 +1473,7 @@ class ReportMapGenerator:
                 pic.attemptMove(QgsLayoutPoint(panel_x + panel_w - 13.0, foot_y + 1.2, Qgis.LayoutUnit.Millimeters))
                 pic.attemptResize(QgsLayoutSize(10.0, 12.2, Qgis.LayoutUnit.Millimeters))
                 layout.addLayoutItem(pic)
-            meta_txt = f"Escala {scale_str}  ·  {crs_auth}"
+            meta_txt = f"{'Scale' if en_mode else 'Escala'} {scale_str}  ·  {crs_auth}"
             if style_key == MAP_STYLE_CONSULTORIA:
                 meta_txt += f"\n{crs_desc[:38]}  ·  {datetime.now().strftime('%Y-%m-%d')}"
             _add_label(

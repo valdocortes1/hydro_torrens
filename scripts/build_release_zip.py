@@ -31,6 +31,7 @@ EXCLUDED_DIRS = {
     ".idea",
     "dist",
     "build",
+    "docs",
 }
 EXCLUDED_EXTS = {".pyc", ".pyo", ".pyd", ".tmp", ".bak", ".log", ".zip"}
 EXCLUDED_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}

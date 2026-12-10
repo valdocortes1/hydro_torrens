@@ -32,6 +32,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 import numpy as np
 
+from .i18n import localize_matplotlib_figure, localize_report_html
 from .morphometrics import MorphometricInterpreter, MorphometricsEngine
 from .report_math import (
     MAP_LIGHTBOX_HTML,
@@ -43,6 +44,7 @@ from .report_math import (
 
 
 def _fig_to_b64(fig: Figure, dpi: int = 300) -> str:
+    localize_matplotlib_figure(fig)
     FigureCanvasAgg(fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="#ffffff")
@@ -193,7 +195,166 @@ def _plot_profile_b64(main_channel: dict) -> Optional[str]:
     return _fig_to_b64(fig)
 
 
-def _plot_width_b64(width_fn: list) -> Optional[str]:
+def _plot_width_b64(width_fn: list, width_spatial_map: Optional[dict] = None) -> Optional[str]:
+    from matplotlib.colors import LinearSegmentedColormap
+
+    cmap_iso = LinearSegmentedColormap.from_list(
+        "hydro_isodist",
+        ["#0c4a6e", "#0284c7", "#38bdf8", "#a7f3d0", "#fde68a", "#f59e0b", "#c2410c"],
+    )
+
+    wsm = width_spatial_map or {}
+    if wsm.get("available") and wsm.get("dist_q") and wsm.get("bins_x_km"):
+        dist_q = np.asarray(wsm["dist_q"], dtype=float)
+        max_d_km = max(float(wsm.get("max_distance_km") or 1.0), 1e-4)
+        dist_km_grid = np.where(dist_q >= 0.0, (dist_q / 1000.0) * max_d_km, np.nan)
+        extent = [float(v) for v in wsm["extent"]]
+        ny, nx = dist_km_grid.shape
+        xs_grid = np.linspace(extent[0], extent[1], nx)
+        ys_grid = np.linspace(extent[3], extent[2], ny)
+
+        fig = Figure(figsize=(10.2, 4.15))
+        gs = fig.add_gridspec(1, 2, width_ratios=[1.36, 1.0], wspace=0.28, left=0.08, right=0.98, top=0.89, bottom=0.14)
+        ax_m = fig.add_subplot(gs[0, 0])
+        ax_c = fig.add_subplot(gs[0, 1])
+
+        if wsm.get("hillshade_q"):
+            hs_q = np.asarray(wsm["hillshade_q"], dtype=float)
+            hs_grid = np.where(hs_q >= 0.0, hs_q / 255.0, np.nan)
+        else:
+            hs_grid = None
+
+        # Suavizar borde del ráster contra la divisoria vectorial (dilatación 2 px + clip exacto)
+        def _dilate_nan(grid_arr: np.ndarray, iters: int = 2) -> np.ndarray:
+            out = grid_arr.copy()
+            for _ in range(iters):
+                nan_m = ~np.isfinite(out)
+                if not np.any(nan_m):
+                    break
+                pad = np.pad(out, 1, mode="edge")
+                acc = np.zeros_like(out)
+                cnt = np.zeros_like(out)
+                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+                    sl = pad[1 + dr:1 + dr + out.shape[0], 1 + dc:1 + dc + out.shape[1]]
+                    fin = np.isfinite(sl)
+                    acc = np.where(fin, acc + np.where(fin, sl, 0.0), acc)
+                    cnt = np.where(fin, cnt + 1.0, cnt)
+                fill_m = nan_m & (cnt > 0)
+                out = np.where(fill_m, acc / np.maximum(cnt, 1.0), out)
+            return out
+
+        rings = [r for r in (wsm.get("basin_rings") or []) if len(r) >= 3]
+        clip_patch = None
+        if rings:
+            from matplotlib.path import Path as MplPath
+            from matplotlib.patches import PathPatch
+            verts = []
+            codes = []
+            for ring in rings:
+                pts_r = list(ring)
+                if pts_r[0] != pts_r[-1]:
+                    pts_r.append(pts_r[0])
+                verts.extend(pts_r)
+                codes.append(MplPath.MOVETO)
+                codes.extend([MplPath.LINETO] * (len(pts_r) - 2))
+                codes.append(MplPath.CLOSEPOLY)
+            clip_patch = PathPatch(MplPath(verts, codes), facecolor="none", edgecolor="none", transform=ax_m.transData)
+            ax_m.add_patch(clip_patch)
+
+        if hs_grid is not None:
+            hs_disp = _dilate_nan(hs_grid, iters=2) if clip_patch is not None else hs_grid
+            im_hs = ax_m.imshow(hs_disp, extent=extent, origin="upper", cmap="gray", alpha=0.30, interpolation="bilinear")
+            if clip_patch is not None:
+                im_hs.set_clip_path(clip_patch)
+
+        dist_disp = _dilate_nan(dist_km_grid, iters=2) if clip_patch is not None else dist_km_grid
+        im = ax_m.imshow(
+            dist_disp,
+            extent=extent,
+            origin="upper",
+            cmap=cmap_iso,
+            alpha=0.88,
+            vmin=0.0,
+            vmax=max_d_km,
+            interpolation="bilinear",
+        )
+        if clip_patch is not None:
+            im.set_clip_path(clip_patch)
+
+        # Paso adaptativo de curvas de isodistancia (4–6 contornos limpios a cualquier escala)
+        raw_step = max_d_km / 5.5
+        mag = 10.0 ** math.floor(math.log10(max(raw_step, 1e-6)))
+        nice_step = mag * min((1.0, 2.0, 2.5, 5.0, 10.0), key=lambda m: abs(raw_step / mag - m))
+        levels = np.arange(nice_step, max_d_km * 0.98, nice_step)
+        if levels.size >= 1:
+            cs = ax_m.contour(
+                xs_grid, ys_grid, dist_km_grid, levels=levels,
+                colors="#0f172a", linewidths=0.72, alpha=0.55,
+            )
+            lbl_fmt = "%.2f km" if nice_step < 1.0 else "%.1f km"
+            ax_m.clabel(cs, fmt=lbl_fmt, fontsize=6.5, inline=True, inline_spacing=3)
+
+        for ln in (wsm.get("network_lines") or []):
+            if len(ln) >= 2:
+                ax_m.plot([p[0] for p in ln], [p[1] for p in ln], color="#0f172a", linewidth=0.50, alpha=0.42)
+        for idx_mc, ln in enumerate(wsm.get("main_channel_lines") or []):
+            if len(ln) >= 2:
+                ax_m.plot([p[0] for p in ln], [p[1] for p in ln], color="#ffffff", linewidth=2.5, alpha=0.85)
+                ax_m.plot(
+                    [p[0] for p in ln], [p[1] for p in ln],
+                    color="#0072b2", linewidth=1.5,
+                    label="Cauce principal" if idx_mc == 0 else None,
+                )
+        for ring in (wsm.get("basin_rings") or []):
+            if len(ring) >= 3:
+                ax_m.plot([p[0] for p in ring], [p[1] for p in ring], color="#0e2841", linewidth=1.55)
+        pour_xy = wsm.get("pour_xy")
+        if pour_xy and len(pour_xy) == 2:
+            ax_m.scatter(
+                [float(pour_xy[0])], [float(pour_xy[1])],
+                s=56, color="#dc2626", edgecolor="#ffffff", linewidth=1.3, zorder=8, label="Punto de cierre",
+            )
+
+        epsg_tag = f" · EPSG:{wsm['crs_epsg']}" if wsm.get("crs_epsg") else ""
+        ax_m.set_aspect("equal")
+        ax_m.set_title("A) Distribución Espacial de Isodistancias (x)", fontsize=8.8, fontweight="bold", pad=6)
+        ax_m.set_xlabel(f"Este (m{epsg_tag})", fontsize=7.6)
+        ax_m.set_ylabel(f"Norte (m{epsg_tag})", fontsize=7.6)
+        ax_m.tick_params(labelsize=6.8)
+        ax_m.ticklabel_format(style="plain", useOffset=False)
+        ax_m.spines["top"].set_visible(False)
+        ax_m.spines["right"].set_visible(False)
+        ax_m.legend(loc="upper left", fontsize=6.6, framealpha=0.92)
+
+        cb = fig.colorbar(im, ax=ax_m, fraction=0.042, pad=0.03)
+        cb.set_label("x (km)", fontsize=7.3)
+        cb.ax.tick_params(labelsize=6.7)
+
+        # Panel B: Curva suave W(x) = dA/dx sincronizada en color con Panel A
+        bx = np.asarray(wsm["bins_x_km"], dtype=float)
+        bw = np.asarray(wsm["bins_w_km"], dtype=float)
+        bin_w = float(wsm.get("bin_width_km") or (bx[1] - bx[0] if bx.size > 1 else 0.1))
+        pk_d = float(wsm.get("peak_distance_km") or bx[int(np.argmax(bw))])
+        pk_w = float(wsm.get("peak_width_km") or np.max(bw))
+        mean_d = float(wsm.get("mean_distance_km") or np.mean(bx))
+
+        bar_cols = [cmap_iso(float(np.clip(v / max_d_km, 0.0, 1.0))) for v in bx]
+        ax_c.bar(bx, bw, width=bin_w * 0.92, color=bar_cols, alpha=0.74, edgecolor="#ffffff", linewidth=0.35)
+        ax_c.plot(bx, bw, "-", color="#0e2841", linewidth=2.0, label="W(x) = dA/dx (MDE real)")
+        ax_c.axvline(pk_d, color="#d55e00", linestyle="--", linewidth=1.25, label=f"Pico W = {pk_w:.2f} km en x = {pk_d:.2f} km")
+        ax_c.axvline(mean_d, color="#0072b2", linestyle=":", linewidth=1.25, label=f"Distancia media = {mean_d:.2f} km")
+        ax_c.set_title("B) Función de Ancho Hidrológica W(x) = dA/dx", fontsize=8.8, fontweight="bold", pad=6)
+        ax_c.set_xlabel("Distancia hidráulica al punto de cierre x (km)", fontsize=7.6)
+        ax_c.set_ylabel("Ancho equivalente W(x) = dA/dx (km)", fontsize=7.6)
+        ax_c.set_xlim(0.0, max_d_km * 1.04)
+        ax_c.set_ylim(0.0, max(pk_w * 1.32, 0.05))
+        ax_c.tick_params(labelsize=7.0)
+        ax_c.grid(True, linestyle="--", alpha=0.28)
+        ax_c.legend(loc="upper left", fontsize=6.5, framealpha=0.92)
+        ax_c.spines["top"].set_visible(False)
+        ax_c.spines["right"].set_visible(False)
+        return _fig_to_b64(fig)
+
     if not width_fn:
         return None
     x = [s["distance_km"] for s in width_fn]
@@ -202,12 +363,12 @@ def _plot_width_b64(width_fn: list) -> Optional[str]:
 
     fig = Figure(figsize=(6.4, 2.85), tight_layout=True)
     ax = fig.add_subplot(111)
-    ax.plot(x, y, color="#d55e00", linewidth=1.9, label="Ancho transversal W(x)")
-    ax.fill_between(x, y, alpha=0.14, color="#e69f00")
-    ax.axvline(peak["distance_km"], color="#0072b2", linestyle="--", linewidth=1.1, label=f"Máx. {peak['width_km']:.2f} km a {peak['distance_km']:.2f} km")
-    ax.set_title("Función de Ancho de la Cuenca", fontsize=9.3)
+    ax.plot(x, y, color="#0e2841", linewidth=1.9, label="Función de ancho W(x)")
+    ax.fill_between(x, y, alpha=0.16, color="#0284c7")
+    ax.axvline(peak["distance_km"], color="#d55e00", linestyle="--", linewidth=1.1, label=f"Máx. {peak['width_km']:.2f} km a {peak['distance_km']:.2f} km")
+    ax.set_title("Función de Ancho Hidrológica de la Cuenca", fontsize=9.3)
     ax.set_xlabel("Distancia desde el punto de salida (km)", fontsize=8.4)
-    ax.set_ylabel("Ancho transversal (km)", fontsize=8.4)
+    ax.set_ylabel("Ancho equivalente W(x) (km)", fontsize=8.4)
     ax.tick_params(labelsize=8.0)
     ax.grid(True, linestyle="--", alpha=0.32)
     ax.legend(loc="upper right", fontsize=7.5)
@@ -224,7 +385,7 @@ def _plot_threshold_area_b64(sa: dict) -> Optional[str]:
         return None
     sens = sa.get("sensitivity_curve") or []
 
-    fig = Figure(figsize=(9.2, 3.6) if sens else (6.8, 3.5), tight_layout=True)
+    fig = Figure(figsize=(9.4, 3.65) if sens else (6.8, 3.5), tight_layout=True)
     ax1 = fig.add_subplot(121 if sens else 111)
 
     samp = sa.get("scatter_sample") or []
@@ -254,53 +415,79 @@ def _plot_threshold_area_b64(sa: dict) -> Optional[str]:
     b1 = sa.get("hillslope_intercept_log")
     au_lbl = _fmt_au_ha(sa)
     flint_ok = bool(sa.get("flint_resolved", True))
-    if au_km2:
+    sec_pk = sa.get("secondary_fluvial_peak") or None
+
+    if flint_ok and au_km2:
         au_f = float(au_km2)
-        if flint_ok and ks and theta and float(theta) > 0:
+        lx_all = np.log10(np.asarray(ax_vals, dtype=float))
+        ly_all = np.log10(np.asarray(sm_vals, dtype=float))
+        if ks and theta and float(theta) > 0:
             if m1 is not None and b1 is not None:
                 hill_x = np.array([a for a in ax_vals if a <= au_f], dtype=float)
                 if hill_x.size >= 2:
                     hill_y = (10.0 ** float(b1)) * (hill_x ** float(m1))
-                    ax1.plot(hill_x, hill_y, "-.", color="#e69f00", linewidth=1.45, zorder=5, label=f"Tramo ladera (m1={float(m1):+.2f})")
-            fluv_cap = au_f * (10.0 ** 1.8)
+                    ax1.plot(hill_x, hill_y, "-.", color="#e69f00", linewidth=1.4, zorder=5, label=f"Tramo ladera (m1={float(m1):+.2f})")
+            fluv_cap = (
+                min(au_f * (10.0 ** 2.2), float(sec_pk["area_km2"]) * 0.7)
+                if sec_pk
+                else au_f * (10.0 ** 1.8)
+            )
             fluv_x = np.array([a for a in ax_vals if au_f <= a <= fluv_cap], dtype=float)
             if fluv_x.size < 2:
-                fluv_x = np.array([a for a in ax_vals if a >= au_f], dtype=float)
+                fluv_x = np.array([a for a in ax_vals if a >= au_f], dtype=float)[:4]
             if fluv_x.size >= 2:
                 fluv_y = float(ks) * (fluv_x ** (-float(theta)))
-                ax1.plot(fluv_x, fluv_y, "--", color="#d55e00", linewidth=1.65, zorder=5, label=f"Tramo fluvial Flint (θ={float(theta):.2f})")
-            au_y = float(ks) * (au_f ** (-float(theta)))
-            ax1.scatter([au_f], [au_y], marker="D", s=42, color="#009e73", edgecolor="#0f172a", zorder=6)
-        elif ax_vals and sm_vals:
-            # Ubicar el marcador sobre la curva S(A) suavizada en log-log para el codo operativo Dd(Au)
-            lx_all = np.log10(np.asarray(ax_vals, dtype=float))
-            ly_all = np.log10(np.asarray(sm_vals, dtype=float))
+                fluv_lbl = (
+                    f"Descenso 1.º pico (θ₁={float(theta):.2f})"
+                    if sec_pk
+                    else f"Tramo fluvial Flint (θ={float(theta):.2f})"
+                )
+                ax1.plot(fluv_x, fluv_y, "--", color="#009e73" if sec_pk else "#d55e00", linewidth=1.55, zorder=5, label=fluv_lbl)
             au_y = float(10.0 ** float(np.interp(math.log10(au_f), lx_all, ly_all)))
-            ax1.scatter([au_f], [au_y], marker="D", s=42, color="#009e73", edgecolor="#0f172a", zorder=6)
+            ax1.scatter([au_f], [au_y], marker="D", s=44, color="#009e73", edgecolor="#0f172a", zorder=6)
 
-        if flint_ok:
-            lbl_au = (
-                f"Rollover S–A: Au = {au_lbl} ha (límite MDE)"
-                if sa.get("detection_regime") == "rollover_limite_resolucion"
-                else f"Cambio de sentido Au = {au_lbl} ha"
-            )
+        if sec_pk:
+            lbl_au = f"1.º pico (ladera→surco): {au_lbl} ha"
+        elif sa.get("detection_regime") == "rollover_limite_resolucion":
+            lbl_au = f"Rollover S–A: Au = {au_lbl} ha (límite MDE)"
         else:
-            lbl_au = f"Au operativo (codo Dd) = {au_lbl} ha"
+            lbl_au = f"Cambio de sentido Au = {au_lbl} ha"
         ax1.axvline(au_f, color="#009e73", linestyle=":", linewidth=1.65, zorder=5, label=lbl_au)
+
+        # 2.º pico fluvial en MDE fino (doble escala explícita — nunca en valle)
+        if sec_pk and sec_pk.get("area_km2"):
+            au2_f = float(sec_pk["area_km2"])
+            au2_ha = float(sec_pk["area_ha"])
+            au2_y = float(10.0 ** float(np.interp(math.log10(au2_f), lx_all, ly_all)))
+            th2 = float(sec_pk.get("flint_theta") or 0.0)
+            ks2 = float(sec_pk.get("flint_ks") or 0.0)
+            end2 = float(sec_pk.get("limb_end_km2") or (au2_f * 10.0))
+            fluv2_x = np.array([a for a in ax_vals if au2_f <= a <= end2 * 1.05], dtype=float)
+            if fluv2_x.size >= 2 and ks2 > 0 and th2 > 0:
+                ax1.plot(
+                    fluv2_x, ks2 * (fluv2_x ** (-th2)), "--", color="#d55e00", linewidth=1.6, zorder=5,
+                    label=f"Descenso fluvial (θ₂={th2:.2f})",
+                )
+            ax1.scatter([au2_f], [au2_y], marker="s", s=44, color="#d55e00", edgecolor="#0f172a", zorder=6)
+            ax1.axvline(
+                au2_f, color="#d55e00", linestyle="--", linewidth=1.4, zorder=5,
+                label=f"2.º pico fluvial (cauce): {au2_ha:.2f} ha",
+            )
 
     ax1.set_xscale("log")
     ax1.set_yscale("log")
     ax1.set_xlabel("Área acumulada A (km²)", fontsize=8.4)
     ax1.set_ylabel("Pendiente local S (m/m)", fontsize=8.4)
-    title_sa = (
-        "Curva de Área Umbral S–A (Ladera → Cambio de sentido → Cauce)"
-        if flint_ok
-        else "Curva S–A · Referencia operativa desde codo Dd(Au)"
-    )
-    ax1.set_title(title_sa, fontsize=8.8)
+    if flint_ok and sec_pk:
+        title_sa = "Curva S–A · Doble Escala en MDE Fino (1.º Pico + 2.º Pico Fluvial)"
+    elif flint_ok:
+        title_sa = "Curva de Área Umbral S–A (Ladera → Cambio de sentido → Cauce)"
+    else:
+        title_sa = "Curva S–A (sin rollover claro — ver codo Dd en panel derecho)"
+    ax1.set_title(title_sa, fontsize=8.5)
     ax1.tick_params(labelsize=7.8)
     ax1.grid(True, which="both", linestyle="--", alpha=0.28)
-    ax1.legend(loc="lower left", fontsize=6.7)
+    ax1.legend(loc="lower left", fontsize=6.3, framealpha=0.90)
     ax1.spines["top"].set_visible(False)
     ax1.spines["right"].set_visible(False)
 
@@ -311,14 +498,19 @@ def _plot_threshold_area_b64(sa: dict) -> Optional[str]:
         ax2.plot(tx, dd, "o-", color="#156082", markersize=3.2, linewidth=1.6, label="Dd(Au)")
         dd_elb = sa.get("dd_elbow_ha") or sa.get("threshold_area_ha")
         if dd_elb:
-            ax2.axvline(float(dd_elb), color="#009e73", linestyle=":", linewidth=1.5, label=f"Codo Dd ≈ {float(dd_elb):.2f} ha")
+            ax2.axvline(float(dd_elb), color="#009e73", linestyle=":", linewidth=1.5, label=f"Codo operativo Dd ≈ {float(dd_elb):.2f} ha")
+        if sec_pk and sec_pk.get("area_ha") and tx and (min(tx) <= float(sec_pk["area_ha"]) <= max(tx)):
+            ax2.axvline(
+                float(sec_pk["area_ha"]), color="#d55e00", linestyle="--", linewidth=1.35,
+                label=f"2.º pico fluvial S–A = {float(sec_pk['area_ha']):.2f} ha",
+            )
         ax2.set_xscale("log")
         ax2.set_xlabel("Área umbral Au (ha)", fontsize=8.4)
         ax2.set_ylabel("Densidad de drenaje Dd (km/km²)", fontsize=8.4)
-        ax2.set_title("Sensibilidad de Red Hídrica (Dd vs Au)", fontsize=9.0)
+        ax2.set_title("Sensibilidad de Red Hídrica (Dd vs Au)", fontsize=8.8)
         ax2.tick_params(labelsize=7.8)
         ax2.grid(True, which="both", linestyle="--", alpha=0.28)
-        ax2.legend(loc="upper right", fontsize=7.2)
+        ax2.legend(loc="upper right", fontsize=6.8)
         ax2.spines["top"].set_visible(False)
         ax2.spines["right"].set_visible(False)
 
@@ -487,6 +679,55 @@ class MorphometricsReportBuilder:
             ("5. Cauce Principal", "Pendiente compensada — TS (%)", _fmt(mc.get("slope_ts_pct"), "{:.3f}"), "%", "Pendiente hidráulica equivalente usada en el cálculo de Tc"),
         ]
 
+        # 5b. Hidráulica Urbana (cuando está activo Nivel 1 o Nivel 2)
+        urb = results.get("urban_hydraulics") or {}
+        if urb.get("enabled"):
+            path_txt = " → ".join(urb.get("critical_path_nodes") or [])
+            rows += [
+                ("5b. Hidráulica Urbana (Ruta Crítica)", "Régimen adoptado", str(urb.get("mode_label", "Urbano")), "—", path_txt),
+                ("5b. Hidráulica Urbana (Ruta Crítica)", "Longitud ruta hidráulica crítica", _fmt(urb.get("critical_length_m"), "{:.1f}"), "m", f"{_fmt(urb.get('critical_length_km'), '{:.4f}')} km ({urb.get('all_reaches_count', 1)} tramo(s) en red)"),
+                ("5b. Hidráulica Urbana (Ruta Crítica)", "Tiempo de entrada superficial (te)", _fmt(urb.get("t_entry_min"), "{:.2f}"), "min", "Escorrentía hasta primer sumidero (RAS Art. 134)"),
+                ("5b. Hidráulica Urbana (Ruta Crítica)", "Tiempo de tránsito en red/colector", _fmt(urb.get("t_travel_min"), "{:.2f}"), "min", f"Velocidad media efectiva V = {_fmt(urb.get('mean_velocity_ms'), '{:.2f}')} m/s"),
+                ("5b. Hidráulica Urbana (Ruta Crítica)", "Tc Hidráulico Urbano adoptado", _fmt(urb.get("tc_urban_min"), "{:.2f}"), "min", "Tc = te + Σ(Li / 60·Vi) (Manning + HEC-22)"),
+                ("5b. Hidráulica Urbana (Ruta Crítica)", "Pendiente geométrica / efectiva (S0 / Sf)", f"{_fmt(urb.get('slope_geom_pct'), '{:.2f}')} / {_fmt(urb.get('slope_eff_pct'), '{:.2f}')}", "%", f"Pérdida menor acumulada en pozos hm = {_fmt(urb.get('total_headloss_m'), '{:.3f}')} m"),
+                ("5b. Hidráulica Urbana (Ruta Crítica)", "Capacidad a llenado de diseño en descarga", _fmt(urb.get("q_capacity_outlet_m3s"), "{:.3f}"), "m³/s", f"{len(urb.get('warnings') or [])} alerta(s) normativas RAS/HEC-22"),
+            ]
+            qline = urb.get("qgis_line_geometry") or {}
+            if qline:
+                rows.append((
+                    "5b. Hidráulica Urbana (Ruta Crítica)",
+                    "Profundidad media de batea (MDE → Batea)",
+                    _fmt(qline.get("invert_depth_m"), "{:.2f}"),
+                    "m",
+                    f"Z_MDE ({_fmt(qline.get('z_surface_start_m'), '{:.2f}')} → {_fmt(qline.get('z_surface_end_m'), '{:.2f}')} m) "
+                    f"→ Z_batea ({_fmt(qline.get('z_invert_start_m'), '{:.2f}')} → {_fmt(qline.get('z_invert_end_m'), '{:.2f}')} m)",
+                ))
+            comb = urb.get("combined_channel") or {}
+            if comb:
+                rows += [
+                    (
+                        "5b. Hidráulica Urbana (Ruta Crítica)",
+                        "División cauce D8 (Aguas arriba / Aguas abajo)",
+                        f"{_fmt(comb.get('length_upstream_m'), '{:.0f}')} / {_fmt(comb.get('length_downstream_m'), '{:.0f}')}",
+                        "m",
+                        f"Punto descarga proyectado a {_fmt(comb.get('snap_distance_m'), '{:.1f}')} m del eje D8 · Topología: {comb.get('topology', '')}",
+                    ),
+                    (
+                        "5b. Hidráulica Urbana (Ruta Crítica)",
+                        "Tránsito cauce receptor abierto (Δt)",
+                        _fmt(comb.get("channel_travel_time_min"), "{:.2f}"),
+                        "min",
+                        f"Método: {comb.get('channel_method_label') or comb.get('channel_method_used', '')} (L_tramo = {_fmt(comb.get('active_channel_length_m'), '{:.0f}')} m, S = {_fmt(comb.get('active_channel_slope_pct'), '{:.2f}')}%)",
+                    ),
+                    (
+                        "5b. Hidráulica Urbana (Ruta Crítica)",
+                        "Tc combinado (Red + Tramo D8)",
+                        _fmt(urb.get("tc_combined_min"), "{:.2f}"),
+                        "min",
+                        "Suma en serie o referencia de desfase para Hidrograma Compuesto Mixto en Paso 6",
+                    ),
+                ]
+
         # 6. Tiempos de Concentración (TODOS en min) y Almacenamiento
         for m in tc.get("methods") or []:
             hr_s = f"{_fmt(m.get('minutes') / 60.0 if m.get('minutes') else None, '{:.2f}')} h"
@@ -528,8 +769,19 @@ class MorphometricsReportBuilder:
                 )
             )
             ks_val = sa.get("flint_ks")
+            sec_pk = sa.get("secondary_fluvial_peak") or None
             rows += [
-                ("7. Área Umbral (S–A)", "Área umbral de inicio de cauces (Au)", au_ha_txt, "ha", f"{_fmt(sa.get('threshold_area_km2'), '{:.6f}')} km²{extra_m2} (~{sa.get('threshold_cells', 0)} celdas MDE){win_s}{reg_note}"),
+                ("7. Área Umbral (S–A)", "Área umbral 1.º pico S–A (Au)" if sec_pk else "Área umbral de inicio de cauces (Au)", au_ha_txt, "ha", f"{_fmt(sa.get('threshold_area_km2'), '{:.6f}')} km²{extra_m2} (~{sa.get('threshold_cells', 0)} celdas MDE){win_s}{reg_note}"),
+            ]
+            if sec_pk:
+                rows.append((
+                    "7. Área Umbral (S–A)",
+                    "Área umbral fluvial — 2.º pico (MDE fino)",
+                    f"{float(sec_pk['area_ha']):.2f}",
+                    "ha",
+                    f"{float(sec_pk['area_km2']):.6f} km² ({float(sec_pk['area_m2']):.0f} m²) · θ₂ = {float(sec_pk.get('flint_theta', 0)):.3f} (inicio de incisión en cauce/quebrada)",
+                ))
+            rows += [
                 ("7. Área Umbral (S–A)", "Índice de concavidad fluvial (θ, Flint)", theta_txt, "—", theta_interp),
                 ("7. Área Umbral (S–A)", "Índice de inclinación fluvial (ks, Flint)", _fmt(ks_val, "{:.4f}") if ks_val is not None else "N/R", "—", "S = ks · A^(-θ) (Flint 1974)"),
             ]
@@ -730,12 +982,13 @@ class MorphometricsReportBuilder:
         tc = results.get("time_of_concentration") or {}
         sa = results.get("threshold_area") or {}
         wf = results.get("width_function") or []
+        wsm = results.get("width_spatial_map") or None
 
         narr = cls._build_interpretive_narratives(results)
         fig_hyps = _plot_hypsometric_b64(relief)
         fig_slope = _plot_slope_classes_b64(relief)
         fig_prof = _plot_profile_b64(mc)
-        fig_width = _plot_width_b64(wf)
+        fig_width = _plot_width_b64(wf, width_spatial_map=wsm)
         fig_sa = _plot_threshold_area_b64(sa)
         fig_tc = _plot_tc_comparison_b64(tc)
 
@@ -798,9 +1051,98 @@ class MorphometricsReportBuilder:
             '<path d="M3 17l6-6 4 4 8-8"></path><path d="M14 7h7v7"></path></svg>'
         )
 
-        tc_med = (tc.get("summary") or {}).get("median_minutes")
+        tc_summ = tc.get("summary") or {}
+        tc_med = tc_summ.get("median_minutes")
+        tc_urb = tc_summ.get("urban_tc_minutes")
+        tc_kpi_lbl = "<i>T</i><sub>c</sub> urbano" if tc_urb is not None else "<i>T</i><sub>c</sub> mediano"
+        tc_kpi_val = tc_urb if tc_urb is not None else tc_med
 
-        return f"""<!DOCTYPE html>
+        # Bloque opcional de Hidráulica Urbana (Nivel 1 / Nivel 2)
+        urb = results.get("urban_hydraulics") or {}
+        urban_section_html = ""
+        urban_refs_html = ""
+        if urb.get("enabled"):
+            crit_reaches = urb.get("critical_reaches") or []
+            u_rows_html = []
+            for r in crit_reaches:
+                u_rows_html.append(
+                    "<tr>"
+                    f"<td>{escape(str(r.get('reach_id', '')))}</td>"
+                    f"<td>{escape(str(r.get('from_node', '')))} &rarr; {escape(str(r.get('to_node', '')))}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('length_m'), '{:.1f}')}</td>"
+                    f"<td>{escape(str(r.get('section_label', '')))}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('manning_n'), '{:.3f}')}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('slope_geom_pct'), '{:.2f}')}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('slope_eff_pct'), '{:.2f}')}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('headloss_m'), '{:.3f}')}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('velocity_ms'), '{:.2f}')}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('q_capacity_m3s'), '{:.3f}')}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('travel_time_min'), '{:.2f}')}</td>"
+                    f"<td class=\"num\">{_fmt(r.get('froude'), '{:.2f}')}</td>"
+                    "</tr>"
+                )
+            u_warns = urb.get("warnings") or []
+            u_warn_html = (
+                "<p class=\"prose\"><strong>Alertas hidráulicas y normativas (RAS Art. 142 / HEC-22):</strong> "
+                + " · ".join(escape(str(w)) for w in u_warns)
+                + "</p>"
+                if u_warns
+                else "<p class=\"prose\">Todos los tramos de la ruta crítica cumplen los criterios de velocidad y pérdidas locales verificados.</p>"
+            )
+            path_str = " &rarr; ".join(escape(str(n)) for n in (urb.get("critical_path_nodes") or []))
+            qline = urb.get("qgis_line_geometry") or {}
+            qline_html = ""
+            if qline:
+                qline_html = (
+                    f"<p class=\"prose\"><strong>Trazado sobre capa vectorial QGIS</strong> "
+                    f"({escape(str(qline.get('layer_name') or 'Red pluvial'))}, "
+                    f"{qline.get('n_segments', 1)} tramo(s)): profundidad media de batea aplicada = "
+                    f"<strong>{_fmt(qline.get('invert_depth_m'), '{:.2f}')} m</strong> "
+                    f"(<i>Z</i><sub>MDE</sub>: {_fmt(qline.get('z_surface_start_m'), '{:.2f}')} &rarr; {_fmt(qline.get('z_surface_end_m'), '{:.2f}')} m; "
+                    f"<i>Z</i><sub>batea</sub> estimada: {_fmt(qline.get('z_invert_start_m'), '{:.2f}')} &rarr; {_fmt(qline.get('z_invert_end_m'), '{:.2f}')} m).</p>"
+                )
+            comb = urb.get("combined_channel") or {}
+            comb_html = ""
+            if comb:
+                comb_html = (
+                    f"<p class=\"prose\"><strong>Acoplamiento con cauce principal D8 (cuenca mixta/combinada):</strong> "
+                    f"punto de descarga proyectado sobre el cauce D8 (desviación {_fmt(comb.get('snap_distance_m'), '{:.1f}')} m) "
+                    f"dividiendo <i>L</i><sub>arriba</sub> = {_fmt(comb.get('length_upstream_m'), '{:.0f}')} m y "
+                    f"<i>L</i><sub>abajo</sub> = {_fmt(comb.get('length_downstream_m'), '{:.0f}')} m | "
+                    f"Tránsito en cauce receptor ({escape(str(comb.get('channel_method_label') or comb.get('channel_method_used', '')))}): "
+                    f"<strong>&Delta;<i>t</i><sub>cauce</sub> = {_fmt(comb.get('channel_travel_time_min'), '{:.2f}')} min</strong> | "
+                    f"Topología: <code>{escape(str(comb.get('topology', '')))}</code> | "
+                    f"<i>T</i><sub>c,combinado</sub> = {_fmt(urb.get('tc_combined_min'), '{:.2f}')} min.</p>"
+                )
+            urban_section_html = (
+                f"<h3>Hidráulica de drenaje urbano — {escape(str(urb.get('mode_label', '')))}</h3>"
+                f"<p class=\"prose\">Ruta hidráulica crítica: <strong>{path_str}</strong> | "
+                f"<i>L</i><sub>crítica</sub> = {_fmt(urb.get('critical_length_m'), '{:.1f}')} m | "
+                f"<i>t</i><sub>e</sub> = {_fmt(urb.get('t_entry_min'), '{:.2f}')} min + "
+                f"<i>t</i><sub>tránsito</sub> = {_fmt(urb.get('t_travel_min'), '{:.2f}')} min = "
+                f"<strong><i>T</i><sub>c,urb</sub> = {_fmt(urb.get('tc_urban_min'), '{:.2f}')} min</strong> | "
+                f"<i>V</i><sub>media</sub> = {_fmt(urb.get('mean_velocity_ms'), '{:.2f}')} m/s | "
+                f"Pérdida en pozos &Sigma;<i>h</i><sub>m</sub> = {_fmt(urb.get('total_headloss_m'), '{:.3f}')} m.</p>"
+                + qline_html
+                + comb_html
+                + "<div class=\"table-wrap\"><table><thead><tr>"
+                "<th>Tramo</th><th>Nodos</th><th class=\"num\">L (m)</th><th>Sección</th>"
+                "<th class=\"num\">n</th><th class=\"num\">S<sub>0</sub> (%)</th>"
+                "<th class=\"num\">S<sub>f</sub> (%)</th><th class=\"num\">h<sub>m</sub> (m)</th>"
+                "<th class=\"num\">V (m/s)</th><th class=\"num\">Q<sub>cap</sub> (m³/s)</th>"
+                "<th class=\"num\">t<sub>tramo</sub> (min)</th><th class=\"num\">Fr</th>"
+                "</tr></thead><tbody>"
+                + "".join(u_rows_html)
+                + "</tbody></table></div>"
+                + u_warn_html
+                + f"<p class=\"prose\"><em>Alcance:</em> {escape(str(urb.get('swmm_note', '')))}</p>"
+            )
+            urban_refs_html = (
+                "<li>FHWA (2009). <em>Urban Drainage Design Manual — Hydraulic Engineering Circular No. 22 (HEC-22)</em>, 3rd ed. U.S. Department of Transportation.</li>"
+                "<li>Ministerio de Vivienda, Ciudad y Territorio (2017). <em>Resolución 0330 de 2017 — Reglamento Técnico del Sector de Agua Potable y Saneamiento Básico (RAS)</em>, Arts. 134, 141 y 142.</li>"
+            )
+
+        return localize_report_html(f"""<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1173,7 +1515,7 @@ td.interp {{
         <div class="kpi-item"><p class="kpi-label">Pendiente media</p><p class="kpi-value">{_fmt(relief.get('mean_slope_percent'), '{:.1f}')}%</p></div>
         <div class="kpi-item"><p class="kpi-label">Integral hipsométrica (<i>HI</i>)</p><p class="kpi-value">{_fmt(relief.get('hypsometric_integral'), '{:.3f}')}</p></div>
         <div class="kpi-item"><p class="kpi-label">Densidad de drenaje (<i>D</i><sub>d</sub>)</p><p class="kpi-value">{_fmt(net.get('drainage_density_km_km2'), '{:.2f}')} km/km²</p></div>
-        <div class="kpi-item"><p class="kpi-label"><i>T</i><sub>c</sub> mediano</p><p class="kpi-value">{_fmt(tc_med, '{:.1f}')} min</p></div>
+        <div class="kpi-item"><p class="kpi-label">{tc_kpi_lbl}</p><p class="kpi-value">{_fmt(tc_kpi_val, '{:.1f}')} min</p></div>
         <div class="kpi-item"><p class="kpi-label">Área umbral (<i>A</i><sub>u</sub>)</p><p class="kpi-value">{f"{_fmt_au_ha(sa)} ha" if sa.get('available') else '—'}</p></div>
       </div>
       {map_relief_html}
@@ -1191,7 +1533,7 @@ td.interp {{
         distribuye el área aportante a lo largo de la distancia al punto de salida.
       </p>
       <p class="prose">{format_math_html(narr['shape'])}</p>
-      {_img(fig_width, "Función de ancho de la cuenca", "Figura 1. Distribución transversal del ancho de la cuenca en función de la distancia al punto de salida.")}
+      {_img(fig_width, "Distribución espacial de isodistancias y función de ancho W(x)", "Figura 1. Mapa espacial de isodistancias hidráulicas al punto de cierre (panel A) acoplado a la función de ancho hidrológica W(x) = dA/dx derivada del MDE (panel B)." if (wsm and wsm.get("available")) else "Figura 1. Distribución del ancho equivalente de la cuenca W(x) en función de la distancia al punto de salida.", wide=bool(wsm and wsm.get("available")))}
     </section>
 
     <section id="relieve" class="section-panel">
@@ -1240,6 +1582,7 @@ td.interp {{
       <p class="prose">{format_math_html(narr['tc'])}</p>
       {_img(fig_tc, "Comparativa de tiempos de concentración en minutos", "Figura 6. Comparativa de tiempos de concentración estimados por métodos empíricos (todos unificados en minutos).")}
       {tc_table_html}
+      {urban_section_html}
     </section>
 
     <section id="tabla" class="section-panel">
@@ -1263,6 +1606,7 @@ td.interp {{
         <li>Hare, P. W., &amp; Gardner, T. W. (1985). Geomorphic indicators of vertical neotectonism along converging plate margins, Nicoya Peninsula, Costa Rica. <em>Tectonic Geomorphology</em>, 75–104.</li>
         <li>Horton, R. E. (1932, 1945). Drainage-basin characteristics / Erosional development of streams and their drainage basins. <em>Trans. AGU</em>, 13, 350–361; <em>GSA Bulletin</em>, 56(3), 275–370.</li>
         <li>Johnstone, D., &amp; Cross, W. P. (1949). <em>Elements of Applied Hydrology</em>. Ronald Press, New York.</li>
+        {urban_refs_html}
         <li>Kirpich, Z. P. (1940). Time of concentration of small agricultural watersheds. <em>Civil Engineering</em>, 10(6), 362.</li>
         <li>Melton, M. A. (1957, 1965). An analysis of the relations among elements of climate, surface properties, and geomorphology / The geomorphic and paleoclimatic significance of alluvial deposits. <em>Journal of Geology</em>, 73(1), 1–38.</li>
         <li>Miller, V. C. (1953). A quantitative geomorphic study of drainage basin characteristics in the Clinch Mountain area. <em>Columbia University Tech. Report</em>, 3.</li>
@@ -1287,7 +1631,7 @@ td.interp {{
 {lightbox_html}
 </body>
 </html>
-"""
+""")
 
     @classmethod
     def write_report(

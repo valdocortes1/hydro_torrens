@@ -1,8 +1,9 @@
 # HydroTorrens — Integrated Watershed Hydrology & Cartography Plugin for QGIS 4
 
-> **Documentation language:** **English** (current) | [Español (Manual Técnico Completo)](README_ES.md)
+> **Documentation language:** **English** (current) | [Español (Manual Técnico Completo)](README_ES.md)  
+> **Interactive Step-by-Step Manual (ES / EN):** [https://valdocortes1.github.io/hydro_torrens/](https://valdocortes1.github.io/hydro_torrens/) *(also accessible directly via the **`? Tutorial`** button inside HydroTorrens)*
 
-**HydroTorrens** is a native **PyQGIS 4 / Qt6** plugin designed to automate end-to-end surface water hydrology workflows from Digital Elevation Models (DEM), integrating hydro-geomorphometry, land cover classification, runoff parameter estimation ($CN$ and $C(T_r)$), extreme rainfall frequency analysis, synthetic unit hydrographs, and publication-grade `QgsPrintLayout` cartography.
+**HydroTorrens** is a native **PyQGIS 4 / Qt6** bilingual (**ES ⇄ EN**) plugin designed to automate end-to-end surface water hydrology workflows from Digital Elevation Models (DEM), integrating hydro-geomorphometry, urban/mixed stormwater hydraulics, land cover classification (High-Res Hybrid ESA WorldCover 10 m + OSM default), runoff parameter estimation ($CN$ and $C(T_r)$), extreme rainfall frequency analysis, synthetic unit hydrographs, and publication-grade `QgsPrintLayout` cartography.
 
 ---
 
@@ -100,7 +101,9 @@ Computes **55 basin parameters across 7 thematic groups** (`core/morphometrics.p
 4. **Drainage Network & Main Channel:** Total channel length $L_t$, drainage density $D_d$, stream frequency $F_s$, drainage texture $D_t$ (Smith, 1950), bifurcation ratio $R_b$ (Strahler, 1964), main channel length $L_c$, sinuosity (Schumm, 1963), centroid distance $L_{ca}$, **Ordinary Least Squares (OLS / RL) compensated slope** ($R^2$), and **Taylor–Schwarz (1952) hydraulically equivalent slope**:
    $$S_{\text{TS}} = \left(\frac{\sum L_i}{\sum L_i / \sqrt{S_i}}\right)^2$$
 5. **Slope–Area ($S$–$A$) Threshold Curve & Network Sensitivity $D_d(A_u)$:** Evaluates the bi-logarithmic local slope vs. contributing area relation (Tarboton et al., 1991; Montgomery & Dietrich, 1992) and Flint's (1974) scaling law $S = k_s\,A^{-\theta}$ ($\theta > 0$ enforced). On ultra-fine LiDAR DEMs ($\le 5\text{ m}$) where urban knickpoints or micro-relief prevent a single Flint rollover, the engine guards against spurious secondary peaks and reports the operational threshold from the geometric elbow of $D_d(A_u)$.
-6. **Time of Concentration ($T_c$):** Computes and unifies into **minutes** multiple empirical formulations (Kirpich, Giandotti, Témez, California Culverts, Johnstone & Cross, Passini, Ventura, Bransby-Williams, Vélez & Botero, USDA-NRCS Lag using $CN$), filtering out equations outside their physical calibration domain to report the in-domain consensus median and preliminary Clark storage coefficient $R$.
+6. **Time of Concentration ($T_c$) & Optional Urban Stormwater Hydraulics (`core/urban_network.py`):** Computes and unifies into **minutes** multiple empirical formulations (Kirpich, Giandotti, Témez, California Culverts, Johnstone & Cross, Passini, Ventura, Bransby-Williams, Vélez & Botero, USDA-NRCS Lag using $CN$), filtering out equations outside their physical calibration domain to report the in-domain consensus median and preliminary Clark storage coefficient $R$. For **urban and semi-urban watersheds**, Step 4 provides a two-level regime selector (defaulting to natural D8 watersheds):
+   - **Level 1 (Quick Urban Estimate — no pipe cadastre required):** Computes $T_c = t_e + L/(60\,V)$ via Manning's equation for partially filled circular, rectangular/box-culvert, or trapezoidal sections (`y/D` configurable, RAS Art. 141), coupled with aggregated manhole minor headlosses (**FHWA HEC-22**, $h_m = K_m V^2/2g$) and optional manual length/invert elevations.
+   - **Level 2 (Detailed Branched Stormwater Network — Excel `.xlsx` / CSV):** Includes a built-in downloadable `.xlsx` template, solves Manning + HEC-22 reach-by-reach across branched node–conduit networks, automatically identifies the **hydraulic critical path** ($\max T_c$, even when shorter in meters than steeper branches), checks **RAS (Res. 0330/2017 Art. 142)** velocity bounds, and propagates the adopted urban $T_c$ directly to Step 6.
 
 ---
 

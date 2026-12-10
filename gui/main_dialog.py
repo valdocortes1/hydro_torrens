@@ -26,7 +26,8 @@ from qgis.PyQt.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
     QComboBox, QDoubleSpinBox, QSpinBox, QPushButton, QLabel, QTabWidget,
     QTextBrowser, QPlainTextEdit, QProgressBar, QWidget, QTableWidget,
-    QTableWidgetItem, QHeaderView, QFileDialog, QMessageBox, QCheckBox
+    QTableWidgetItem, QHeaderView, QFileDialog, QMessageBox, QCheckBox,
+    QLineEdit, QStackedWidget
 )
 from qgis.gui import QgsMapLayerComboBox, QgsFileWidget
 from qgis.core import QgsMapLayerProxyModel, Qgis, QgsMessageLog
@@ -35,6 +36,11 @@ from ..core.saga_wrapper import FLOW_ACCUMULATION_METHODS, UPSLOPE_AREA_METHODS
 from ..core.channel_graph import CHANNEL_SMOOTH_LEVELS
 from ..core.morphometrics import MorphometricInterpreter, MorphometricsEngine
 from ..core.morphometrics_report import MorphometricsReportBuilder
+from ..core.urban_network import (
+    SECTION_TYPES,
+    URBAN_MATERIALS,
+    generate_urban_template_xlsx,
+)
 from ..core.land_cover_fetcher import LandCoverFetcher
 from ..core.hybrid_land_cover import HSG_OPTIONS
 from ..core.land_cover_report import LandCoverReportBuilder
@@ -58,6 +64,7 @@ class HydroTorrensDialog(QDialog):
     # lienzo de QGIS; el controlador principal (hydro_torrens_main.py) es
     # quien tiene acceso a iface/mapCanvas y responde a esta señal.
     pick_point_requested = pyqtSignal()
+    pick_discharge_point_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -135,6 +142,31 @@ class HydroTorrensDialog(QDialog):
         root_layout.addLayout(buttons_layout)
 
         self.btn_close.clicked.connect(self.close)
+
+        # Restaurar idioma persistido si el usuario eligió inglés en una sesión previa
+        from ..core.i18n import get_language
+        if get_language() == "en":
+            self.apply_language("en")
+
+    def apply_language(self, lang: str = None):
+        """Aplica el idioma seleccionado ('es' o 'en') a toda la interfaz y gráficas activas."""
+        from ..core.i18n import (
+            get_language,
+            localize_matplotlib_figure,
+            set_language,
+            translate_widget_tree,
+        )
+
+        target = set_language(lang) if lang is not None else get_language()
+        translate_widget_tree(self, target)
+
+        # Redibujar tabla y gráficas visibles si ya existen resultados cargados
+        if getattr(self, "_last_morphometrics_results", None):
+            self.display_morphometrics(self._last_morphometrics_results)
+        if hasattr(self, "tab_rational") and self.tab_rational is not None and getattr(self.tab_rational, "_last_result", None):
+            self.tab_rational._redraw_chart()
+            localize_matplotlib_figure(self.tab_rational.fig_q, target)
+            self.tab_rational.canvas_q.draw()
 
     # -------------------------------------------------------------------
     # PESTAÑA 1: RED HÍDRICA
@@ -256,7 +288,9 @@ class HydroTorrensDialog(QDialog):
         group_help = QGroupBox("Guía Técnica")
         layout_help = QVBoxLayout(group_help)
         self.txt_help_network = QTextBrowser(self)
-        self.txt_help_network.setHtml(self._get_network_help_html())
+        _net_html = self._get_network_help_html()
+        self.txt_help_network.setProperty("_ht_src_html", _net_html)
+        self.txt_help_network.setHtml(_net_html)
         layout_help.addWidget(self.txt_help_network)
         layout.addWidget(group_help, stretch=2)
 
@@ -347,7 +381,9 @@ class HydroTorrensDialog(QDialog):
         group_help = QGroupBox("Guía Técnica")
         layout_help = QVBoxLayout(group_help)
         self.txt_help_watershed = QTextBrowser(self)
-        self.txt_help_watershed.setHtml(self._get_watershed_help_html())
+        _ws_html = self._get_watershed_help_html()
+        self.txt_help_watershed.setProperty("_ht_src_html", _ws_html)
+        self.txt_help_watershed.setHtml(_ws_html)
         layout_help.addWidget(self.txt_help_watershed)
         layout.addWidget(group_help, stretch=2)
 
@@ -383,6 +419,292 @@ class HydroTorrensDialog(QDialog):
         cn_row.addWidget(self.spn_cn)
         cn_row.addWidget(self.lbl_cn_inherited, stretch=1)
         left_col.addLayout(cn_row)
+
+        # Régimen de cuenca: Natural (D8 automático) vs. Urbana (Nivel 1 rápido / Nivel 2 Excel-CSV)
+        regime_row = QHBoxLayout()
+        regime_row.addWidget(QLabel("Régimen de cuenca:"))
+        self.cbo_basin_regime = QComboBox(self)
+        self.cbo_basin_regime.addItem("Natural — Cauce principal D8 automático (por defecto)", "natural")
+        self.cbo_basin_regime.addItem("Urbana — Nivel 1: Estimación rápida (sección, cotas y pozos)", "urban_level1")
+        self.cbo_basin_regime.addItem("Urbana — Nivel 2: Red pluvial por tramos (Excel .xlsx / CSV)", "urban_level2")
+        self.cbo_basin_regime.setToolTip(
+            "Natural: usa el cauce principal D8 del MDE.\n"
+            "Urbana Nivel 1: estima Tc = te + tránsito (Manning + pérdidas menores HEC-22) sin catastro.\n"
+            "Urbana Nivel 2: lee red ramificada desde Excel/CSV y halla la ruta hidráulica crítica (máximo Tc)."
+        )
+        regime_row.addWidget(self.cbo_basin_regime, stretch=1)
+        left_col.addLayout(regime_row)
+
+        self.group_urban_cfg = QGroupBox("Parámetros de Drenaje Urbano (RAS Res. 0330/2017 · FHWA HEC-22)", self)
+        urb_outer = QVBoxLayout(self.group_urban_cfg)
+        urb_outer.setContentsMargins(8, 6, 8, 6)
+        urb_outer.setSpacing(4)
+        self.stack_urban = QStackedWidget(self.group_urban_cfg)
+
+        # --- Página 0: Nivel 1 (Estimación rápida sin catastro) ---
+        page_l1 = QWidget(self.stack_urban)
+        l1_lay = QVBoxLayout(page_l1)
+        l1_lay.setContentsMargins(0, 0, 0, 0)
+        l1_lay.setSpacing(4)
+
+        l1_r1 = QHBoxLayout()
+        self.spn_urb_te = QDoubleSpinBox(page_l1)
+        self.spn_urb_te.setRange(0.0, 60.0)
+        self.spn_urb_te.setDecimals(1)
+        self.spn_urb_te.setValue(10.0)
+        self.spn_urb_te.setSuffix(" min")
+        self.spn_urb_te.setToolTip("Tiempo de entrada superficial hasta el primer sumidero (RAS: 5–15 min).")
+
+        self.spn_urb_yd = QDoubleSpinBox(page_l1)
+        self.spn_urb_yd.setRange(0.10, 0.99)
+        self.spn_urb_yd.setDecimals(2)
+        self.spn_urb_yd.setSingleStep(0.05)
+        self.spn_urb_yd.setValue(0.80)
+        self.spn_urb_yd.setToolTip("Relación de llenado de diseño y/D (RAS Art. 141: 0.80–0.85).")
+
+        self.spn_urb_manholes = QSpinBox(page_l1)
+        self.spn_urb_manholes.setRange(0, 200)
+        self.spn_urb_manholes.setValue(0)
+        self.spn_urb_manholes.setToolTip("Número estimado de pozos de inspección sobre el eje principal.")
+
+        self.spn_urb_km = QDoubleSpinBox(page_l1)
+        self.spn_urb_km.setRange(0.0, 2.0)
+        self.spn_urb_km.setDecimals(2)
+        self.spn_urb_km.setSingleStep(0.10)
+        self.spn_urb_km.setValue(0.50)
+        self.spn_urb_km.setToolTip("Coeficiente promedio K_m de pérdida menor por pozo (HEC-22: 0.15 recto a 1.00 en 90°).")
+
+        l1_r1.addWidget(QLabel("te:"))
+        l1_r1.addWidget(self.spn_urb_te)
+        l1_r1.addWidget(QLabel("y/D:"))
+        l1_r1.addWidget(self.spn_urb_yd)
+        l1_r1.addWidget(QLabel("Pozos:"))
+        l1_r1.addWidget(self.spn_urb_manholes)
+        l1_r1.addWidget(QLabel("Km:"))
+        l1_r1.addWidget(self.spn_urb_km)
+        l1_lay.addLayout(l1_r1)
+
+        l1_r2 = QHBoxLayout()
+        self.cbo_urb_section = QComboBox(page_l1)
+        for skey, slbl in SECTION_TYPES:
+            self.cbo_urb_section.addItem(slbl, skey)
+        self.spn_urb_diam = QDoubleSpinBox(page_l1)
+        self.spn_urb_diam.setRange(0.10, 25.0)
+        self.spn_urb_diam.setDecimals(2)
+        self.spn_urb_diam.setSingleStep(0.10)
+        self.spn_urb_diam.setValue(0.60)
+        self.spn_urb_diam.setSuffix(" m")
+        self.spn_urb_height = QDoubleSpinBox(page_l1)
+        self.spn_urb_height.setRange(0.10, 15.0)
+        self.spn_urb_height.setDecimals(2)
+        self.spn_urb_height.setSingleStep(0.10)
+        self.spn_urb_height.setValue(0.60)
+        self.spn_urb_height.setSuffix(" m")
+        self.spn_urb_height.setEnabled(False)
+
+        self.cbo_urb_material = QComboBox(page_l1)
+        for mkey, mspec in URBAN_MATERIALS.items():
+            self.cbo_urb_material.addItem(str(mspec["label"]), mkey)
+        self.cbo_urb_material.setCurrentIndex(1)  # Concreto n=0.013
+        self.spn_urb_n = QDoubleSpinBox(page_l1)
+        self.spn_urb_n.setRange(0.008, 0.080)
+        self.spn_urb_n.setDecimals(3)
+        self.spn_urb_n.setSingleStep(0.001)
+        self.spn_urb_n.setValue(0.013)
+
+        l1_r2.addWidget(self.cbo_urb_section, stretch=2)
+        l1_r2.addWidget(QLabel("D/B:"))
+        l1_r2.addWidget(self.spn_urb_diam)
+        l1_r2.addWidget(QLabel("H:"))
+        l1_r2.addWidget(self.spn_urb_height)
+        l1_r2.addWidget(self.cbo_urb_material, stretch=2)
+        l1_r2.addWidget(QLabel("n:"))
+        l1_r2.addWidget(self.spn_urb_n)
+        l1_lay.addLayout(l1_r2)
+
+        l1_r3 = QHBoxLayout()
+        self.cbo_urb_line_source = QComboBox(page_l1)
+        self.cbo_urb_line_source.addItem("Cauce D8 automático", "d8")
+        self.cbo_urb_line_source.addItem("Capa de línea QGIS (trazada)", "qgis_line")
+        self.cbo_urb_line_source.addItem("Longitud manual (m)", "manual")
+        self.cbo_urb_line_source.setToolTip(
+            "Elige cómo definir el eje del colector principal en Nivel 1:\n"
+            "• Cauce D8 automático: usa el cauce extraído del MDE.\n"
+            "• Capa de línea QGIS: usa una polilínea trazada por las calles y estima\n"
+            "  cotas reales de batea sobre el MDE (Z_batea = Z_MDE − Prof. batea).\n"
+            "• Longitud manual: ingresa directamente la longitud en metros."
+        )
+
+        self.spn_urb_len_m = QDoubleSpinBox(page_l1)
+        self.spn_urb_len_m.setRange(10.0, 50000.0)
+        self.spn_urb_len_m.setDecimals(1)
+        self.spn_urb_len_m.setValue(500.0)
+        self.spn_urb_len_m.setSuffix(" m")
+        self.spn_urb_len_m.setVisible(False)
+
+        self.cbo_urb_line_layer = QgsMapLayerComboBox(page_l1)
+        self.cbo_urb_line_layer.setFilters(QgsMapLayerProxyModel.Filter.LineLayer)
+        self.cbo_urb_line_layer.setAllowEmptyLayer(True)
+        self.cbo_urb_line_layer.setToolTip("Capa vectorial de línea (trazado del colector pluvial en QGIS).")
+        self.cbo_urb_line_layer.setVisible(False)
+
+        self.lbl_urb_invert_depth = QLabel("Prof. batea:", page_l1)
+        self.lbl_urb_invert_depth.setVisible(False)
+        self.spn_urb_invert_depth = QDoubleSpinBox(page_l1)
+        self.spn_urb_invert_depth.setRange(0.0, 15.0)
+        self.spn_urb_invert_depth.setDecimals(2)
+        self.spn_urb_invert_depth.setSingleStep(0.10)
+        self.spn_urb_invert_depth.setValue(1.50)
+        self.spn_urb_invert_depth.setSuffix(" m")
+        self.spn_urb_invert_depth.setToolTip(
+            "Profundidad media de batea bajo rasante (m).\n"
+            "Se descuenta de las cotas del MDE a lo largo de la línea trazada: "
+            "Z_batea = Z_MDE − Prof. batea (típico 1.20–2.50 m)."
+        )
+        self.spn_urb_invert_depth.setVisible(False)
+
+        l1_r3.addWidget(QLabel("Eje colector:"))
+        l1_r3.addWidget(self.cbo_urb_line_source)
+        l1_r3.addWidget(self.cbo_urb_line_layer, stretch=1)
+        l1_r3.addWidget(self.lbl_urb_invert_depth)
+        l1_r3.addWidget(self.spn_urb_invert_depth)
+        l1_r3.addWidget(self.spn_urb_len_m)
+        l1_lay.addLayout(l1_r3)
+
+        l1_r4 = QHBoxLayout()
+        self.chk_urb_custom_z = QCheckBox("Cotas batea manuales:", page_l1)
+        self.chk_urb_custom_z.setToolTip("Desmarcado = usa cotas del MDE (o Z_MDE − Prof. batea si hay capa de línea).")
+        self.spn_urb_z_ini = QDoubleSpinBox(page_l1)
+        self.spn_urb_z_ini.setRange(-100.0, 6000.0)
+        self.spn_urb_z_ini.setDecimals(2)
+        self.spn_urb_z_ini.setValue(2150.0)
+        self.spn_urb_z_ini.setSuffix(" m")
+        self.spn_urb_z_ini.setEnabled(False)
+        self.spn_urb_z_fin = QDoubleSpinBox(page_l1)
+        self.spn_urb_z_fin.setRange(-100.0, 6000.0)
+        self.spn_urb_z_fin.setDecimals(2)
+        self.spn_urb_z_fin.setValue(2120.0)
+        self.spn_urb_z_fin.setSuffix(" m")
+        self.spn_urb_z_fin.setEnabled(False)
+        l1_r4.addWidget(self.chk_urb_custom_z)
+        l1_r4.addWidget(QLabel("Zini:"))
+        l1_r4.addWidget(self.spn_urb_z_ini)
+        l1_r4.addWidget(QLabel("Zfin:"))
+        l1_r4.addWidget(self.spn_urb_z_fin)
+        l1_r4.addStretch(1)
+        l1_lay.addLayout(l1_r4)
+        self.stack_urban.addWidget(page_l1)
+
+        # --- Página 1: Nivel 2 (Red pluvial detallada Excel / CSV / EPA SWMM .inp) ---
+        page_l2 = QWidget(self.stack_urban)
+        l2_lay = QVBoxLayout(page_l2)
+        l2_lay.setContentsMargins(0, 0, 0, 0)
+        l2_lay.setSpacing(4)
+
+        l2_r1 = QHBoxLayout()
+        self.txt_urb_file = QLineEdit(page_l2)
+        self.txt_urb_file.setReadOnly(True)
+        self.txt_urb_file.setPlaceholderText("Selecciona Excel (.xlsx), CSV (.csv) o modelo EPA SWMM (.inp)...")
+        self.btn_urb_browse = QPushButton("Cargar Excel / CSV / SWMM…", page_l2)
+        self.btn_urb_template = QPushButton("Descargar plantilla .xlsx", page_l2)
+        l2_r1.addWidget(self.txt_urb_file, stretch=1)
+        l2_r1.addWidget(self.btn_urb_browse)
+        l2_r1.addWidget(self.btn_urb_template)
+        l2_lay.addLayout(l2_r1)
+
+        l2_r2 = QHBoxLayout()
+        self.spn_urb_l2_te = QDoubleSpinBox(page_l2)
+        self.spn_urb_l2_te.setRange(0.0, 60.0)
+        self.spn_urb_l2_te.setDecimals(1)
+        self.spn_urb_l2_te.setValue(10.0)
+        self.spn_urb_l2_te.setSuffix(" min")
+        self.spn_urb_l2_te.setToolTip("Tiempo de entrada aplicado a nodos cabecera que no indiquen te_min en la red.")
+        self.txt_urb_outlet = QLineEdit(page_l2)
+        self.txt_urb_outlet.setPlaceholderText("Automático (nodo descarga final)")
+        self.txt_urb_outlet.setMaximumWidth(200)
+        l2_r2.addWidget(QLabel("te defecto cabeceras:"))
+        l2_r2.addWidget(self.spn_urb_l2_te)
+        l2_r2.addWidget(QLabel("Nodo salida:"))
+        l2_r2.addWidget(self.txt_urb_outlet)
+        l2_r2.addStretch(1)
+        l2_lay.addLayout(l2_r2)
+
+        l2_hint = QLabel(
+            "Resuelve redes ramificadas (.xlsx, .csv o EPA SWMM .inp) por Manning + pérdidas en pozos (HEC-22), "
+            "halla la ruta hidráulica crítica (máximo Tc) y verifica límites de velocidad RAS Art. 142.",
+            page_l2,
+        )
+        l2_hint.setWordWrap(True)
+        l2_hint.setStyleSheet("color: #475569; font-size: 10px;")
+        l2_lay.addWidget(l2_hint)
+        self.stack_urban.addWidget(page_l2)
+
+        urb_outer.addWidget(self.stack_urban)
+
+        # --- Bloque compartido (Nivel 1 y Nivel 2): Punto de descarga sobre cauce D8 (Cuenca Mixta/Combinada) ---
+        self._discharge_point_set = False
+        self.chk_urb_combined = QCheckBox(
+            "Cuenca mixta / combinada: ubicar punto de descarga pluvial sobre cauce D8",
+            self.group_urban_cfg,
+        )
+        self.chk_urb_combined.setToolTip(
+            "Divide el cauce principal D8 en el punto donde descarga la red pluvial.\n"
+            "Estima el tiempo de tránsito Δt en el tramo de cauce abierto (Kirpich ≤ 1.5 km / Témez > 1.5 km / Manning)\n"
+            "y habilita el Hidrograma Compuesto Mixto (Q_natural + Q_urbano) en el Paso 6."
+        )
+        urb_outer.addWidget(self.chk_urb_combined)
+
+        self.w_urb_combined = QWidget(self.group_urban_cfg)
+        comb_lay = QVBoxLayout(self.w_urb_combined)
+        comb_lay.setContentsMargins(12, 2, 0, 2)
+        comb_lay.setSpacing(4)
+
+        comb_r1 = QHBoxLayout()
+        self.cbo_urb_comb_mode = QComboBox(self.w_urb_combined)
+        self.cbo_urb_comb_mode.addItem("Red pluvial → descarga a cauce D8 aguas abajo", "urban_to_channel")
+        self.cbo_urb_comb_mode.addItem("Cauce D8 aguas arriba → entra a colector aguas abajo", "channel_to_urban")
+        self.cbo_urb_ch_method = QComboBox(self.w_urb_combined)
+        self.cbo_urb_ch_method.addItem("Tránsito cauce: Auto (Kirpich ≤ 1.5 km / Témez)", "auto")
+        self.cbo_urb_ch_method.addItem("Tránsito cauce: Manning canal abierto", "manning")
+        comb_r1.addWidget(self.cbo_urb_comb_mode, stretch=1)
+        comb_r1.addWidget(self.cbo_urb_ch_method, stretch=1)
+        comb_lay.addLayout(comb_r1)
+
+        comb_r2 = QHBoxLayout()
+        self.btn_pick_discharge = QPushButton("📍 Punto descarga en mapa", self.w_urb_combined)
+        self.btn_pick_discharge.setToolTip("Haz clic en el lienzo de QGIS donde el colector pluvial descarga al cauce natural.")
+        self.spn_urb_dx = QDoubleSpinBox(self.w_urb_combined)
+        self.spn_urb_dx.setRange(-1e9, 1e9)
+        self.spn_urb_dx.setDecimals(2)
+        self.spn_urb_dx.setValue(0.0)
+        self.spn_urb_dy = QDoubleSpinBox(self.w_urb_combined)
+        self.spn_urb_dy.setRange(-1e9, 1e9)
+        self.spn_urb_dy.setDecimals(2)
+        self.spn_urb_dy.setValue(0.0)
+        comb_r2.addWidget(self.btn_pick_discharge)
+        comb_r2.addWidget(QLabel("X:"))
+        comb_r2.addWidget(self.spn_urb_dx)
+        comb_r2.addWidget(QLabel("Y:"))
+        comb_r2.addWidget(self.spn_urb_dy)
+        comb_lay.addLayout(comb_r2)
+
+        self.w_urb_combined.setVisible(False)
+        urb_outer.addWidget(self.w_urb_combined)
+
+        self.group_urban_cfg.setVisible(False)
+        left_col.addWidget(self.group_urban_cfg)
+
+        self.cbo_basin_regime.currentIndexChanged.connect(self._sync_urban_controls)
+        self.cbo_urb_section.currentIndexChanged.connect(self._sync_urban_controls)
+        self.cbo_urb_material.currentIndexChanged.connect(self._on_urban_material_changed)
+        self.cbo_urb_line_source.currentIndexChanged.connect(self._sync_urban_controls)
+        self.chk_urb_custom_z.toggled.connect(self._sync_urban_controls)
+        self.chk_urb_combined.toggled.connect(self._sync_urban_controls)
+        self.spn_urb_dx.valueChanged.connect(self._on_discharge_coord_edited)
+        self.spn_urb_dy.valueChanged.connect(self._on_discharge_coord_edited)
+        self.btn_pick_discharge.clicked.connect(self.pick_discharge_point_requested.emit)
+        self.btn_urb_browse.clicked.connect(self._on_urban_browse_clicked)
+        self.btn_urb_template.clicked.connect(self._on_urban_template_clicked)
 
         self.table_morphometrics = QTableWidget(self)
         self.table_morphometrics.setColumnCount(4)
@@ -451,9 +773,142 @@ class HydroTorrensDialog(QDialog):
         self.btn_export_html.clicked.connect(self._on_export_html_clicked)
         self._last_morphometrics_results = None
 
+    def _sync_urban_controls(self):
+        mode = self.cbo_basin_regime.currentData() or "natural"
+        if mode == "urban_level1":
+            self.group_urban_cfg.setVisible(True)
+            self.stack_urban.setCurrentIndex(0)
+        elif mode == "urban_level2":
+            self.group_urban_cfg.setVisible(True)
+            self.stack_urban.setCurrentIndex(1)
+        else:
+            self.group_urban_cfg.setVisible(False)
+
+        sec = self.cbo_urb_section.currentData() or "circular"
+        self.spn_urb_height.setEnabled(sec in ("rectangular", "trapezoidal"))
+
+        line_src = str(self.cbo_urb_line_source.currentData() or "d8")
+        is_line = (line_src == "qgis_line")
+        is_manual = (line_src == "manual")
+        self.cbo_urb_line_layer.setVisible(is_line)
+        self.lbl_urb_invert_depth.setVisible(is_line)
+        self.spn_urb_invert_depth.setVisible(is_line)
+        self.spn_urb_len_m.setVisible(is_manual)
+
+        use_z = self.chk_urb_custom_z.isChecked()
+        self.spn_urb_z_ini.setEnabled(use_z)
+        self.spn_urb_z_fin.setEnabled(use_z)
+
+        self.w_urb_combined.setVisible(self.chk_urb_combined.isChecked())
+
+    def _on_discharge_coord_edited(self):
+        if self.spn_urb_dx.value() != 0.0 or self.spn_urb_dy.value() != 0.0:
+            self._discharge_point_set = True
+
+    def set_discharge_point(self, x: float, y: float):
+        """Establece el punto de descarga pluvial sobre el cauce D8 desde el lienzo de QGIS."""
+        self.chk_urb_combined.setChecked(True)
+        self.spn_urb_dx.blockSignals(True)
+        self.spn_urb_dy.blockSignals(True)
+        self.spn_urb_dx.setValue(float(x))
+        self.spn_urb_dy.setValue(float(y))
+        self.spn_urb_dx.blockSignals(False)
+        self.spn_urb_dy.blockSignals(False)
+        self._discharge_point_set = True
+        self._sync_urban_controls()
+
+    def _on_urban_material_changed(self):
+        mkey = self.cbo_urb_material.currentData()
+        spec = URBAN_MATERIALS.get(str(mkey or ""), {})
+        if "manning_n" in spec:
+            self.spn_urb_n.setValue(float(spec["manning_n"]))
+
+    def _on_urban_browse_clicked(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Seleccionar Red Pluvial Urbana (Excel / CSV / EPA SWMM)",
+            "",
+            "Red Pluvial (*.xlsx *.csv *.inp);;Todos (*.*)",
+        )
+        if path:
+            self.txt_urb_file.setText(path)
+
+    def _on_urban_template_clicked(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Guardar Plantilla de Red Pluvial Urbana",
+            "plantilla_red_pluvial_hydrotorrens.xlsx",
+            "Excel (*.xlsx);;CSV (*.csv)",
+        )
+        if not path:
+            return
+        try:
+            saved = generate_urban_template_xlsx(path)
+            self.txt_urb_file.setText(saved)
+            QMessageBox.information(
+                self,
+                "HydroTorrens",
+                f"Plantilla de red pluvial creada y cargada:\n{saved}\n\n"
+                "Edita la hoja «Red_Pluvial» con tus tramos reales y presiona "
+                "«Calcular Parámetros Morfométricos».",
+            )
+        except Exception as err:
+            QMessageBox.warning(self, "HydroTorrens", f"No se pudo crear la plantilla:\n{err}")
+
     def get_morphometrics_inputs(self) -> dict:
+        mode = self.cbo_basin_regime.currentData() or "natural"
+        urban_cfg = None
+        if mode == "urban_level1":
+            sec = str(self.cbo_urb_section.currentData() or "circular")
+            dim1 = float(self.spn_urb_diam.value())
+            dim2 = float(self.spn_urb_height.value())
+            line_src = str(self.cbo_urb_line_source.currentData() or "d8")
+            line_lyr = self.cbo_urb_line_layer.currentLayer() if line_src == "qgis_line" else None
+            urban_cfg = {
+                "mode": "urban_level1",
+                "t_entry_min": float(self.spn_urb_te.value()),
+                "fill_ratio": float(self.spn_urb_yd.value()),
+                "n_manholes": int(self.spn_urb_manholes.value()),
+                "k_manhole_avg": float(self.spn_urb_km.value()),
+                "section_type": sec,
+                "diameter_m": dim1 if sec == "circular" else None,
+                "width_m": dim1 if sec != "circular" else None,
+                "height_m": dim2 if sec != "circular" else None,
+                "material": str(self.cbo_urb_material.currentData() or "concreto"),
+                "manning_n": float(self.spn_urb_n.value()),
+                "line_source": line_src,
+                "line_layer": line_lyr,
+                "line_layer_name": line_lyr.name() if line_lyr is not None else "",
+                "invert_depth_m": float(self.spn_urb_invert_depth.value()),
+                "use_custom_length": (line_src == "manual"),
+                "length_m": float(self.spn_urb_len_m.value()) if line_src == "manual" else None,
+                "use_custom_elevations": bool(self.chk_urb_custom_z.isChecked()),
+                "z_start_m": float(self.spn_urb_z_ini.value()) if self.chk_urb_custom_z.isChecked() else None,
+                "z_end_m": float(self.spn_urb_z_fin.value()) if self.chk_urb_custom_z.isChecked() else None,
+            }
+        elif mode == "urban_level2":
+            urban_cfg = {
+                "mode": "urban_level2",
+                "network_file": self.txt_urb_file.text().strip(),
+                "t_entry_min": float(self.spn_urb_l2_te.value()),
+                "outlet_node": self.txt_urb_outlet.text().strip() or None,
+            }
+
+        if urban_cfg is not None and self.chk_urb_combined.isChecked():
+            has_pt = bool(
+                self._discharge_point_set
+                or self.spn_urb_dx.value() != 0.0
+                or self.spn_urb_dy.value() != 0.0
+            )
+            urban_cfg["combined_enabled"] = has_pt
+            urban_cfg["combined_mode"] = str(self.cbo_urb_comb_mode.currentData() or "urban_to_channel")
+            urban_cfg["channel_method"] = str(self.cbo_urb_ch_method.currentData() or "auto")
+            urban_cfg["discharge_x"] = float(self.spn_urb_dx.value()) if has_pt else None
+            urban_cfg["discharge_y"] = float(self.spn_urb_dy.value()) if has_pt else None
+
         return {
             "curve_number": float(self.spn_cn.value()) if self.chk_use_cn.isChecked() else None,
+            "urban_config": urban_cfg,
         }
 
     def _on_export_csv_clicked(self):
@@ -546,6 +1001,8 @@ class HydroTorrensDialog(QDialog):
 
     def display_morphometrics(self, results: dict):
         """Puebla la tabla y los gráficos con el resultado de MorphometricsEngine.compute_all()."""
+        from ..core.i18n import localize_matplotlib_figure, tr_text
+
         self._last_morphometrics_results = results
         self.btn_export_csv.setEnabled(True)
         self.btn_export_html.setEnabled(True)
@@ -554,11 +1011,15 @@ class HydroTorrensDialog(QDialog):
         self.table_morphometrics.setRowCount(0)
         current_category = None
         for category, label, value, unit, interpretation in rows:
+            cat_disp = tr_text(category)
+            lbl_disp = tr_text(label)
+            unit_disp = tr_text(unit)
+            interp_disp = tr_text(interpretation)
             if category != current_category:
                 current_category = category
                 header_row = self.table_morphometrics.rowCount()
                 self.table_morphometrics.insertRow(header_row)
-                header_item = QTableWidgetItem(category)
+                header_item = QTableWidgetItem(cat_disp)
                 header_item.setBackground(Qt.GlobalColor.lightGray)
                 header_item.setForeground(Qt.GlobalColor.black)
                 font = header_item.font()
@@ -569,12 +1030,12 @@ class HydroTorrensDialog(QDialog):
 
             row = self.table_morphometrics.rowCount()
             self.table_morphometrics.insertRow(row)
-            self.table_morphometrics.setItem(row, 0, QTableWidgetItem(f"  {label}"))
+            self.table_morphometrics.setItem(row, 0, QTableWidgetItem(f"  {lbl_disp}"))
             self.table_morphometrics.setItem(row, 1, QTableWidgetItem(str(value)))
-            self.table_morphometrics.setItem(row, 2, QTableWidgetItem(unit))
-            interp_item = QTableWidgetItem(interpretation)
-            if interpretation:
-                interp_item.setToolTip(interpretation)
+            self.table_morphometrics.setItem(row, 2, QTableWidgetItem(unit_disp))
+            interp_item = QTableWidgetItem(interp_disp)
+            if interp_disp:
+                interp_item.setToolTip(interp_disp)
                 interp_item.setForeground(Qt.GlobalColor.darkBlue)
                 font = interp_item.font()
                 font.setItalic(True)
@@ -591,8 +1052,19 @@ class HydroTorrensDialog(QDialog):
             results.get('main_channel', {}).get('longitudinal_profile', []),
             main_channel=results.get('main_channel', {}),
         )
-        self._plot_width_function(results.get('width_function', []))
+        self._plot_width_function(
+            results.get('width_function', []),
+            width_spatial_map=results.get('width_spatial_map'),
+        )
         self._plot_threshold_area_curve(results.get('threshold_area', {}))
+        for fig, canvas in (
+            (self.fig_hypsometric, self.canvas_hypsometric),
+            (self.fig_profile, self.canvas_profile),
+            (self.fig_width_function, self.canvas_width_function),
+            (self.fig_threshold_area, self.canvas_threshold_area),
+        ):
+            localize_matplotlib_figure(fig)
+            canvas.draw()
 
     def _plot_hypsometric_curve(self, curve: list, hi=None):
         self.fig_hypsometric.clear()
@@ -644,16 +1116,67 @@ class HydroTorrensDialog(QDialog):
         ax.grid(alpha=0.3)
         self.canvas_profile.draw()
 
-    def _plot_width_function(self, stations: list):
+    def _plot_width_function(self, stations: list, width_spatial_map: dict = None):
+        import numpy as np
+        from matplotlib.colors import LinearSegmentedColormap
+
         self.fig_width_function.clear()
+        wsm = width_spatial_map or {}
+        if wsm.get("available") and wsm.get("dist_q") and wsm.get("bins_x_km"):
+            cmap_iso = LinearSegmentedColormap.from_list(
+                "hydro_isodist",
+                ["#0c4a6e", "#0284c7", "#38bdf8", "#a7f3d0", "#fde68a", "#f59e0b", "#c2410c"],
+            )
+            dist_q = np.asarray(wsm["dist_q"], dtype=float)
+            max_d_km = max(float(wsm.get("max_distance_km") or 1.0), 1e-4)
+            dist_grid = np.where(dist_q >= 0.0, (dist_q / 1000.0) * max_d_km, np.nan)
+            extent = [float(v) for v in wsm["extent"]]
+
+            ax_m = self.fig_width_function.add_subplot(211)
+            ax_m.imshow(dist_grid, extent=extent, origin="upper", cmap=cmap_iso, vmin=0.0, vmax=max_d_km, interpolation="bilinear")
+            for ln in (wsm.get("main_channel_lines") or []):
+                if len(ln) >= 2:
+                    ax_m.plot([p[0] for p in ln], [p[1] for p in ln], color="#ffffff", linewidth=1.8, alpha=0.85)
+                    ax_m.plot([p[0] for p in ln], [p[1] for p in ln], color="#0072b2", linewidth=1.1)
+            for ring in (wsm.get("basin_rings") or []):
+                if len(ring) >= 3:
+                    ax_m.plot([p[0] for p in ring], [p[1] for p in ring], color="#0e2841", linewidth=1.1)
+            pour_xy = wsm.get("pour_xy")
+            if pour_xy and len(pour_xy) == 2:
+                ax_m.scatter([float(pour_xy[0])], [float(pour_xy[1])], s=28, color="#dc2626", edgecolor="#ffffff", linewidth=0.9, zorder=8)
+            ax_m.set_aspect("equal")
+            ax_m.set_title("Isodistancias (x) y Función de Ancho W(x)", fontsize=8.3)
+            ax_m.set_xticks([])
+            ax_m.set_yticks([])
+            for sp in ("top", "right", "bottom", "left"):
+                ax_m.spines[sp].set_visible(False)
+
+            ax_c = self.fig_width_function.add_subplot(212)
+            bx = np.asarray(wsm["bins_x_km"], dtype=float)
+            bw = np.asarray(wsm["bins_w_km"], dtype=float)
+            bin_w = float(wsm.get("bin_width_km") or (bx[1] - bx[0] if bx.size > 1 else 0.1))
+            bar_cols = [cmap_iso(float(np.clip(v / max_d_km, 0.0, 1.0))) for v in bx]
+            ax_c.bar(bx, bw, width=bin_w * 0.9, color=bar_cols, alpha=0.78, edgecolor="#ffffff", linewidth=0.3)
+            ax_c.plot(bx, bw, "-", color="#0e2841", linewidth=1.5)
+            pk_d = float(wsm.get("peak_distance_km") or bx[int(np.argmax(bw))])
+            ax_c.axvline(pk_d, color="#d55e00", linestyle="--", linewidth=1.0)
+            ax_c.set_xlabel("Distancia hidráulica al cierre x (km)", fontsize=7.6)
+            ax_c.set_ylabel("W(x) = dA/dx (km)", fontsize=7.6)
+            ax_c.tick_params(labelsize=7.0)
+            ax_c.grid(alpha=0.28)
+            ax_c.spines["top"].set_visible(False)
+            ax_c.spines["right"].set_visible(False)
+            self.canvas_width_function.draw()
+            return
+
         ax = self.fig_width_function.add_subplot(111)
         if stations:
             x = [s['distance_km'] for s in stations]
             y = [s['width_km'] for s in stations]
-            ax.plot(x, y, color="#d55e00", linewidth=1.8)
-            ax.fill_between(x, y, alpha=0.15, color="#e69f00")
+            ax.plot(x, y, color="#0e2841", linewidth=1.8)
+            ax.fill_between(x, y, alpha=0.16, color="#0284c7")
         ax.set_xlabel("Distancia desde la salida (km)", fontsize=8)
-        ax.set_ylabel("Ancho de la cuenca (km)", fontsize=8)
+        ax.set_ylabel("Ancho equivalente W(x) (km)", fontsize=8)
         ax.tick_params(labelsize=7.5)
         ax.grid(alpha=0.3)
         self.canvas_width_function.draw()
@@ -680,28 +1203,38 @@ class HydroTorrensDialog(QDialog):
         au_km2 = sa.get("threshold_area_km2")
         theta = sa.get("flint_theta")
         ks = sa.get("flint_ks")
+        flint_ok = bool(sa.get("flint_resolved", True))
+        sec_pk = sa.get("secondary_fluvial_peak") or None
         au_ha_val = float(sa.get("threshold_area_ha", 0.0) or 0.0)
         au_lbl = f"{au_ha_val:.4f}" if au_ha_val < 0.1 else f"{au_ha_val:.2f}"
-        if au_km2:
+        if flint_ok and au_km2:
             if ks and theta:
-                fluv_x = np.array([a for a in ax_vals if a >= au_km2], dtype=float)
+                fluv_cap = float(sec_pk["area_km2"]) * 0.7 if sec_pk else float(au_km2) * (10.0 ** 1.8)
+                fluv_x = np.array([a for a in ax_vals if float(au_km2) <= a <= fluv_cap], dtype=float)
                 if fluv_x.size >= 2:
-                    ax1.plot(fluv_x, ks * (fluv_x ** (-theta)), "--", color="#d55e00", linewidth=1.2, label=f"Flint θ={theta:.2f}")
-            ax1.axvline(au_km2, color="#009e73", linestyle=":", linewidth=1.4, label=f"Au={au_lbl} ha")
+                    ax1.plot(fluv_x, ks * (fluv_x ** (-theta)), "--", color="#009e73" if sec_pk else "#d55e00", linewidth=1.2, label=f"θ={theta:.2f}")
+            ax1.axvline(au_km2, color="#009e73", linestyle=":", linewidth=1.4, label=f"1.º pico={au_lbl} ha" if sec_pk else f"Au={au_lbl} ha")
+            if sec_pk and sec_pk.get("area_km2"):
+                ax1.axvline(float(sec_pk["area_km2"]), color="#d55e00", linestyle="--", linewidth=1.3, label=f"2.º pico={float(sec_pk['area_ha']):.2f} ha")
         ax1.set_xscale("log")
         ax1.set_yscale("log")
         ax1.set_ylabel("Pendiente S (m/m)", fontsize=7.5)
-        theta_disp = f"θ={float(theta):.2f}" if (theta is not None and float(theta) > 0) else "codo Dd(Au)"
-        ax1.set_title(f"Curva S–A · Au={au_lbl} ha · {theta_disp}", fontsize=8.4)
+        if flint_ok and sec_pk:
+            ax1.set_title(f"S–A Doble Escala · {au_lbl} / {float(sec_pk['area_ha']):.2f} ha", fontsize=8.1)
+        elif flint_ok and theta is not None:
+            ax1.set_title(f"Curva S–A · Au={au_lbl} ha · θ={float(theta):.2f}", fontsize=8.3)
+        else:
+            ax1.set_title("Curva S–A (ver codo Dd abajo)", fontsize=8.3)
         ax1.tick_params(labelsize=7.0)
-        ax1.legend(fontsize=6.6, loc="lower left")
+        ax1.legend(fontsize=6.2, loc="lower left")
         ax1.grid(True, which="both", alpha=0.25)
 
         if sens:
             ax2 = self.fig_threshold_area.add_subplot(212)
             ax2.plot([p["threshold_ha"] for p in sens], [p["drainage_density_km_km2"] for p in sens], "o-", color="#156082", markersize=2.6, linewidth=1.3)
-            if sa.get("threshold_area_ha"):
-                ax2.axvline(sa["threshold_area_ha"], color="#009e73", linestyle=":", linewidth=1.3)
+            dd_elb = sa.get("dd_elbow_ha") or sa.get("threshold_area_ha")
+            if dd_elb:
+                ax2.axvline(float(dd_elb), color="#009e73", linestyle=":", linewidth=1.3)
             ax2.set_xscale("log")
             ax2.set_xlabel("Área umbral Au (ha)", fontsize=7.5)
             ax2.set_ylabel("Dd (km/km²)", fontsize=7.5)
@@ -720,19 +1253,23 @@ class HydroTorrensDialog(QDialog):
         controlador llama a esto con True justo después de una
         Delimitación de Cuenca exitosa.
         """
+        from ..core.i18n import set_localized_text
+
         self._morphometrics_ready = is_ready
         self.btn_run_morphometrics.setEnabled(is_ready and not self._is_running)
         if is_ready:
-            self.lbl_morphometrics_prereq.setText(
+            set_localized_text(
+                self.lbl_morphometrics_prereq,
                 "Cuenca Delimitada lista. Presiona \"Calcular Parámetros "
                 "Morfométricos\" para obtener los 7 grupos (55 parámetros), "
-                "la curva de Área Umbral S–A y Tiempos de Concentración en minutos."
+                "la curva de Área Umbral S–A y Tiempos de Concentración en minutos.",
             )
         else:
-            self.lbl_morphometrics_prereq.setText(
+            set_localized_text(
+                self.lbl_morphometrics_prereq,
                 "⚠️ Primero completa la pestaña \"2. Delimitación de Cuenca\" "
                 "— estos parámetros se calculan sobre la Cuenca Delimitada y "
-                "su Red de Drenaje recortada."
+                "su Red de Drenaje recortada.",
             )
 
     # -------------------------------------------------------------------
@@ -754,8 +1291,8 @@ class HydroTorrensDialog(QDialog):
         form_land_cover = QFormLayout(group_land_cover)
 
         self.cbo_land_cover_source = QComboBox(self)
-        self.cbo_land_cover_source.addItem("IDEAM WFS (CLC 1:100 000 — cuencas medianas/grandes)", "ideam_wfs")
         self.cbo_land_cover_source.addItem("Híbrido Alta Resolución (ESA WorldCover 10 m + OSM → CLC)", "hybrid_10m")
+        self.cbo_land_cover_source.addItem("IDEAM WFS (CLC 1:100 000 — cuencas medianas/grandes)", "ideam_wfs")
         self.cbo_land_cover_source.addItem("Capa vectorial propia / editada (CLC local)", "custom_vector")
         form_land_cover.addRow(QLabel("Fuente:"), self.cbo_land_cover_source)
 
@@ -872,7 +1409,7 @@ class HydroTorrensDialog(QDialog):
         group_help = QGroupBox("Guía Técnica")
         layout_help = QVBoxLayout(group_help)
         txt_help = QTextBrowser(self)
-        txt_help.setHtml("""
+        _lc_html = """
         <style>
             body { font-family: "Segoe UI", sans-serif; font-size: 11px; line-height: 1.4; color: #0f172a; background-color: #ffffff; }
             p, li { color: #0f172a; }
@@ -895,7 +1432,9 @@ class HydroTorrensDialog(QDialog):
         </ul>
         <p>La capa cargada es vectorial y editable en QGIS con simbología oficial CLC para
         refinamiento manual sobre ortofoto o satélite.</p>
-        """)
+        """
+        txt_help.setProperty("_ht_src_html", _lc_html)
+        txt_help.setHtml(_lc_html)
         layout_help.addWidget(txt_help)
         right_col.addWidget(group_help, stretch=1)
 
@@ -1302,17 +1841,21 @@ class HydroTorrensDialog(QDialog):
         controlador llama a esto con True justo después de una
         Delimitación de Cuenca exitosa.
         """
+        from ..core.i18n import set_localized_text
+
         self._land_cover_ready = is_ready
         self.btn_run_land_cover.setEnabled(is_ready and not self._is_running)
         if is_ready:
-            self.lbl_land_cover_prereq.setText(
+            set_localized_text(
+                self.lbl_land_cover_prereq,
                 "Cuenca Delimitada lista. Elige IDEAM WFS (cuencas grandes) o Híbrido 10 m + OSM "
-                "(microcuencas < 10 km²) y presiona «Obtener Cobertura de la Tierra»."
+                "(microcuencas < 10 km²) y presiona «Obtener Cobertura de la Tierra».",
             )
         else:
-            self.lbl_land_cover_prereq.setText(
+            set_localized_text(
+                self.lbl_land_cover_prereq,
                 "Primero completa la pestaña \"2. Delimitación de Cuenca\" "
-                "— la Cobertura de la Tierra se recorta a esa cuenca."
+                "— la Cobertura de la Tierra se recorta a esa cuenca.",
             )
 
     def get_land_cover_inputs(self) -> dict:
@@ -1447,18 +1990,22 @@ class HydroTorrensDialog(QDialog):
         que la Red Hídrica termina con éxito (y con False si aún no se
         ha ejecutado ninguna vez en esta sesión del diálogo).
         """
+        from ..core.i18n import set_localized_text
+
         self._watershed_ready = is_ready
         self.btn_run_watershed.setEnabled(is_ready and not self._is_running)
         if is_ready:
-            self.lbl_watershed_prereq.setText(
+            set_localized_text(
+                self.lbl_watershed_prereq,
                 "Red Hídrica lista. Selecciona un punto de drenaje sobre los "
-                "cauces visibles en el mapa y presiona \"Delimitar Cuenca\"."
+                "cauces visibles en el mapa y presiona \"Delimitar Cuenca\".",
             )
         else:
-            self.lbl_watershed_prereq.setText(
+            set_localized_text(
+                self.lbl_watershed_prereq,
                 "Primero ejecuta la pestaña \"1. Red Hídrica\" — la delimitación "
                 "de cuenca reutiliza el MDE corregido que esa ejecución genera, y "
-                "necesitas ver los cauces en el mapa para ubicar el punto de drenaje."
+                "necesitas ver los cauces en el mapa para ubicar el punto de drenaje.",
             )
 
     def set_hydrology_ready(self, is_ready: bool):

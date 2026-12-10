@@ -29,6 +29,13 @@ import numpy as np
 from osgeo import gdal, ogr
 
 from .channel_graph import ChannelGraph
+from .urban_network import (
+    compute_urban_level1,
+    compute_urban_level2,
+    extract_urban_line_geometry,
+    load_urban_network_table,
+    split_main_channel_at_point,
+)
 
 
 # Clases estándar de pendiente IGAC / FAO Colombia (%)
@@ -63,6 +70,7 @@ class MorphometricsEngine:
         slope_raster_path: Optional[str] = None,
         flow_accum_raster_path: Optional[str] = None,
         curve_number: Optional[float] = None,
+        urban_config: Optional[dict] = None,
     ):
         self.basin_shp_path = basin_shp_path
         self.network_shp_path = network_shp_path
@@ -74,6 +82,7 @@ class MorphometricsEngine:
             else None
         )
         self.curve_number = float(curve_number) if (curve_number is not None and 1.0 <= float(curve_number) <= 100.0) else None
+        self.urban_config = dict(urban_config) if urban_config else None
         self.pour_x = float(pour_x)
         self.pour_y = float(pour_y)
         self.snap_tolerance = float(snap_tolerance)
@@ -82,6 +91,8 @@ class MorphometricsEngine:
         self._channel_graph: Optional[ChannelGraph] = None
         self._main_channel_result: Optional[dict] = None
         self._ordered_main_points: list[tuple[float, float]] = []
+        self._flow_dist_cache: Optional[dict] = None
+        self._width_spatial_map: Optional[dict] = None
 
         basin_ds = ogr.Open(basin_shp_path)
         if basin_ds is None:
@@ -444,7 +455,355 @@ class MorphometricsEngine:
             log_callback=log_callback or self.log_callback,
         )
 
-    def compute_width_function(self, n_stations: int = 40) -> list:
+    def _compute_flow_distance_field(self) -> Optional[dict]:
+        """
+        Calcula una sola vez el campo espacial de distancias hidráulicas D8
+        (Dijkstra sobre el MDE recortado, remuestreado a <= 180 px de lado)
+        desde el punto de salida hacia toda la cuenca. Reutilizado tanto por
+        compute_time_area_histogram() (Clark) como por compute_width_function()
+        (mapa de isodistancias + función de ancho hidrológica W(x) = dA/dx).
+        """
+        if self._flow_dist_cache is not None:
+            return self._flow_dist_cache if self._flow_dist_cache.get("available") else None
+
+        if not self.dem_path or not os.path.isfile(self.dem_path):
+            self._flow_dist_cache = {"available": False, "source": "none"}
+            return None
+
+        try:
+            from scipy.sparse import csr_matrix
+            from scipy.sparse.csgraph import dijkstra
+        except Exception as exc:
+            _LOGGER.debug("SciPy no disponible para campo de isodistancias: %s", exc)
+            self._flow_dist_cache = {"available": False, "source": "no_scipy"}
+            return None
+
+        ds = gdal.Open(self.dem_path)
+        if ds is None:
+            self._flow_dist_cache = {"available": False, "source": "open_error"}
+            return None
+        gt = ds.GetGeoTransform()
+        nx_raw, ny_raw = ds.RasterXSize, ds.RasterYSize
+        proj_wkt = ds.GetProjection() or ""
+        band = ds.GetRasterBand(1)
+        nodata = band.GetNoDataValue()
+        arr_raw = band.ReadAsArray().astype(float)
+        ds = None
+
+        crs_epsg = None
+        if proj_wkt:
+            try:
+                from osgeo import osr
+                sr = osr.SpatialReference()
+                sr.ImportFromWkt(proj_wkt)
+                sr.AutoIdentifyEPSG()
+                auth_code = sr.GetAuthorityCode(None)
+                if auth_code and str(auth_code).isdigit():
+                    crs_epsg = int(auth_code)
+            except Exception as exc:
+                _LOGGER.debug("Identificación EPSG en MDE omitida: %s", exc)
+
+        if nx_raw < 3 or ny_raw < 3:
+            self._flow_dist_cache = {"available": False, "source": "too_small"}
+            return None
+
+        max_dim = max(nx_raw, ny_raw)
+        stride = max(1, int(math.ceil(max_dim / 180.0)))
+        arr = arr_raw[::stride, ::stride]
+        ny, nx = arr.shape
+        dx = abs(float(gt[1])) * stride
+        dy = abs(float(gt[5])) * stride
+        d_diag = math.hypot(dx, dy)
+
+        valid = np.isfinite(arr)
+        if nodata is not None:
+            valid &= arr != nodata
+        n_valid = int(np.count_nonzero(valid))
+        if n_valid < 20:
+            self._flow_dist_cache = {"available": False, "source": "too_few_cells"}
+            return None
+
+        # Localizar celda de salida: extremo aguas abajo del cauce principal, pour point o cota mínima
+        outlet_rc = None
+        ref_xy = None
+        if self._ordered_main_points:
+            ref_xy = self._ordered_main_points[-1]
+        elif self.pour_x is not None and self.pour_y is not None:
+            ref_xy = (float(self.pour_x), float(self.pour_y))
+        if ref_xy is not None:
+            ox, oy = ref_xy
+            c_est = max(0, min(nx - 1, int(round((ox - gt[0]) / (gt[1] * stride)))))
+            r_est = max(0, min(ny - 1, int(round((oy - gt[3]) / (gt[5] * stride)))))
+            if valid[r_est, c_est]:
+                outlet_rc = (r_est, c_est)
+            else:
+                vr, vc = np.nonzero(valid)
+                d2 = (vr - r_est) ** 2 + (vc - c_est) ** 2
+                idx_m = int(np.argmin(d2))
+                outlet_rc = (int(vr[idx_m]), int(vc[idx_m]))
+        if outlet_rc is None:
+            vr, vc = np.nonzero(valid)
+            idx_m = int(np.argmin(arr[vr, vc]))
+            outlet_rc = (int(vr[idx_m]), int(vc[idx_m]))
+
+        node_id = np.full((ny, nx), -1, dtype=np.int32)
+        vr, vc = np.nonzero(valid)
+        node_id[vr, vc] = np.arange(n_valid, dtype=np.int32)
+        outlet_node = int(node_id[outlet_rc[0], outlet_rc[1]])
+
+        offsets = [
+            (-1, 0, dy), (1, 0, dy), (0, -1, dx), (0, 1, dx),
+            (-1, -1, d_diag), (-1, 1, d_diag), (1, -1, d_diag), (1, 1, d_diag),
+        ]
+        rows_e: list[np.ndarray] = []
+        cols_e: list[np.ndarray] = []
+        weights_e: list[np.ndarray] = []
+        for dr, dc, dist_m in offsets:
+            r0_s, r0_e = max(0, -dr), min(ny, ny - dr)
+            c0_s, c0_e = max(0, -dc), min(nx, nx - dc)
+            r1_s, r1_e = r0_s + dr, r0_e + dr
+            c1_s, c1_e = c0_s + dc, c0_e + dc
+
+            u = node_id[r0_s:r0_e, c0_s:c0_e]
+            v = node_id[r1_s:r1_e, c1_s:c1_e]
+            both = (u >= 0) & (v >= 0)
+            if not np.any(both):
+                continue
+            zu = arr[r0_s:r0_e, c0_s:c0_e][both]
+            zv = arr[r1_s:r1_e, c1_s:c1_e][both]
+            dz = zv - zu
+            factor = np.where(dz >= -0.05, 1.0, 4.0)
+            rows_e.append(u[both])
+            cols_e.append(v[both])
+            weights_e.append(dist_m * factor)
+
+        if not rows_e:
+            self._flow_dist_cache = {"available": False, "source": "no_edges"}
+            return None
+
+        graph = csr_matrix(
+            (np.concatenate(weights_e), (np.concatenate(rows_e), np.concatenate(cols_e))),
+            shape=(n_valid, n_valid),
+        )
+        dist_arr = dijkstra(graph, directed=True, indices=outlet_node)
+        finite_mask = np.isfinite(dist_arr) & (dist_arr >= 0.0)
+        finite_d = dist_arr[finite_mask]
+        if finite_d.size < 20:
+            self._flow_dist_cache = {"available": False, "source": "disconnected"}
+            return None
+
+        d_max = float(np.percentile(finite_d, 99.5))
+        if d_max <= 0.0:
+            self._flow_dist_cache = {"available": False, "source": "zero_distance"}
+            return None
+
+        dist_km_grid = np.full((ny, nx), np.nan, dtype=float)
+        dist_km_grid[vr[finite_mask], vc[finite_mask]] = dist_arr[finite_mask] / 1000.0
+
+        # Sombreado suave (hillshade) para textura de relieve del mapa de isodistancias
+        z_fill = np.where(valid, arr, float(np.nanmedian(arr[valid])))
+        gy, gx = np.gradient(z_fill, dy, dx)
+        slope_r = np.arctan(np.hypot(gx, gy))
+        aspect_r = np.arctan2(-gx, gy)
+        hs = (
+            math.sin(math.radians(45.0)) * np.cos(slope_r)
+            + math.cos(math.radians(45.0)) * np.sin(slope_r) * np.cos(math.radians(315.0) - aspect_r)
+        )
+        hs_min, hs_max = float(np.nanmin(hs)), float(np.nanmax(hs))
+        hs = np.clip((hs - hs_min) / max(hs_max - hs_min, 1e-6), 0.0, 1.0)
+
+        extent = [
+            float(gt[0]),
+            float(gt[0] + nx * dx),
+            float(gt[3] - ny * dy),
+            float(gt[3]),
+        ]
+        self._flow_dist_cache = {
+            "available": True,
+            "dist_km_grid": dist_km_grid,
+            "hillshade": hs,
+            "valid": valid,
+            "finite_d_m": finite_d,
+            "d_max_m": d_max,
+            "dx": dx,
+            "dy": dy,
+            "extent": extent,
+            "crs_epsg": crs_epsg,
+        }
+        return self._flow_dist_cache
+
+    def _extract_compact_spatial_vectors(self) -> tuple[list, list, list]:
+        """Extrae polígono de cuenca, cauce principal y red hídrica simplificados para el mapa W(x)."""
+        basin_rings: list[list[list[float]]] = []
+        if self.basin_geom is not None:
+            gtype = ogr.GT_Flatten(self.basin_geom.GetGeometryType())
+            polys = (
+                [self.basin_geom]
+                if gtype == ogr.wkbPolygon
+                else [self.basin_geom.GetGeometryRef(k) for k in range(self.basin_geom.GetGeometryCount())]
+            )
+            for poly in polys:
+                if poly is None or poly.GetGeometryCount() < 1:
+                    continue
+                ring = poly.GetGeometryRef(0)
+                n_pts = ring.GetPointCount()
+                if n_pts < 4:
+                    continue
+                step = max(1, n_pts // 160)
+                pts = [[round(float(ring.GetX(i)), 2), round(float(ring.GetY(i)), 2)] for i in range(0, n_pts, step)]
+                if pts and pts[0] != pts[-1]:
+                    pts.append(pts[0])
+                basin_rings.append(pts)
+
+        mc_lines: list[list[list[float]]] = []
+        if self._ordered_main_points and len(self._ordered_main_points) >= 2:
+            step_mc = max(1, len(self._ordered_main_points) // 120)
+            pts_mc = [
+                [round(float(x), 2), round(float(y), 2)]
+                for x, y in self._ordered_main_points[::step_mc]
+            ]
+            last_p = [round(float(self._ordered_main_points[-1][0]), 2), round(float(self._ordered_main_points[-1][1]), 2)]
+            if pts_mc[-1] != last_p:
+                pts_mc.append(last_p)
+            mc_lines.append(pts_mc)
+
+        net_lines: list[list[list[float]]] = []
+        if self.network_shp_path and os.path.isfile(self.network_shp_path):
+            try:
+                ds_v = ogr.Open(self.network_shp_path)
+                if ds_v is not None:
+                    lyr = ds_v.GetLayer(0)
+                    for feat in lyr:
+                        if len(net_lines) >= 250:
+                            break
+                        g = feat.GetGeometryRef()
+                        if g is None:
+                            continue
+                        gt_v = ogr.GT_Flatten(g.GetGeometryType())
+                        subs = (
+                            [g]
+                            if gt_v == ogr.wkbLineString
+                            else [g.GetGeometryRef(k) for k in range(g.GetGeometryCount())]
+                            if gt_v == ogr.wkbMultiLineString
+                            else []
+                        )
+                        for sub in subs:
+                            n_p = sub.GetPointCount()
+                            if n_p < 2:
+                                continue
+                            st_n = max(1, n_p // 16)
+                            pts_n = [[round(float(sub.GetX(i)), 2), round(float(sub.GetY(i)), 2)] for i in range(0, n_p, st_n)]
+                            last_n = [round(float(sub.GetX(n_p - 1)), 2), round(float(sub.GetY(n_p - 1)), 2)]
+                            if pts_n[-1] != last_n:
+                                pts_n.append(last_n)
+                            net_lines.append(pts_n)
+                    ds_v = None
+            except Exception as exc:
+                _LOGGER.debug("Lectura de red para mapa de isodistancias omitida: %s", exc)
+
+        return basin_rings, mc_lines, net_lines
+
+    def compute_width_function(self, n_stations: int = 28) -> list:
+        """
+        Calcula la Función de Ancho Hidrológica W(x) = dA/dx (Mesa & Mifflin, 1986;
+        Rinaldo et al., 1991) directamente sobre el campo de distancias hidráulicas
+        de flujo D8 del MDE (conservando exactamente el área total ∫W(x)dx = A),
+        eliminando los dientes de sierra de las perpendiculares locales al cauce.
+        Además prepara el payload compacto self._width_spatial_map para la lámina
+        compuesta (Mapa de Isodistancias + Curva W(x)) del Informe HTML.
+        """
+        field = self._compute_flow_distance_field()
+        if field is not None:
+            finite_d_km = field["finite_d_m"] / 1000.0
+            max_d_km = float(field["d_max_m"] / 1000.0)
+            d_clipped = np.clip(finite_d_km, 0.0, max_d_km)
+            cell_area_km2 = (float(field["dx"]) * float(field["dy"])) / 1_000_000.0
+            area_total_km2 = float(d_clipped.size * cell_area_km2)
+            # Escalar al área vectorial exacta de la cuenca si está disponible
+            if self.basin_geom is not None:
+                vec_area_km2 = float(self.basin_geom.GetArea()) / 1_000_000.0
+                if vec_area_km2 > 0:
+                    area_total_km2 = vec_area_km2
+
+            nb = max(16, min(36, int(n_stations)))
+            edges_km = np.linspace(0.0, max_d_km, nb + 1)
+            bin_centers = 0.5 * (edges_km[:-1] + edges_km[1:])
+            bin_w_km = float(edges_km[1] - edges_km[0])
+            counts, _ = np.histogram(d_clipped, bins=edges_km)
+            w_raw = (counts.astype(float) / max(float(d_clipped.size), 1.0)) * area_total_km2 / max(bin_w_km, 1e-6)
+
+            # Suavizado gaussiano ligero conservando integral exacta = área de la cuenca
+            k_idx = np.arange(-3, 4)
+            kern = np.exp(-0.5 * (k_idx / 1.0) ** 2)
+            kern /= kern.sum()
+            w_smooth = np.convolve(np.pad(w_raw, 3, mode="edge"), kern, mode="valid")
+            w_int = float(np.sum(w_smooth) * bin_w_km)
+            if w_int > 1e-9:
+                w_smooth = w_smooth * (area_total_km2 / w_int)
+
+            mean_d_km = float(np.mean(d_clipped))
+            pk_i = int(np.argmax(w_smooth))
+            pk_d_km = float(bin_centers[pk_i])
+            pk_w_km = float(w_smooth[pk_i])
+
+            # Cuantizar grilla espacial a <= 120 px de lado para JSON ligero (~35 KB) y render limpio
+            d_grid = field["dist_km_grid"]
+            hs_grid = field["hillshade"]
+            ny, nx = d_grid.shape
+            step_g = max(1, int(math.ceil(max(ny, nx) / 120.0)))
+            dg_s = d_grid[::step_g, ::step_g]
+            hs_s = hs_grid[::step_g, ::step_g]
+            dist_q = [
+                [
+                    -1 if not math.isfinite(float(v)) else int(round(min(1.0, max(0.0, float(v) / max_d_km)) * 1000))
+                    for v in row
+                ]
+                for row in dg_s
+            ]
+            hs_q = [
+                [
+                    -1 if not math.isfinite(float(dv)) else int(round(min(1.0, max(0.0, float(hv))) * 255))
+                    for dv, hv in zip(d_row, h_row)
+                ]
+                for d_row, h_row in zip(dg_s, hs_s)
+            ]
+            basin_rings, mc_lines, net_lines = self._extract_compact_spatial_vectors()
+            pour_xy = [round(float(self.pour_x), 2), round(float(self.pour_y), 2)]
+            if self._ordered_main_points:
+                pour_xy = [
+                    round(float(self._ordered_main_points[-1][0]), 2),
+                    round(float(self._ordered_main_points[-1][1]), 2),
+                ]
+
+            self._width_spatial_map = {
+                "available": True,
+                "method": "dem_dijkstra_isodistance",
+                "rows": int(dg_s.shape[0]),
+                "cols": int(dg_s.shape[1]),
+                "extent": [round(float(v), 2) for v in field["extent"]],
+                "crs_epsg": field.get("crs_epsg"),
+                "max_distance_km": round(max_d_km, 4),
+                "mean_distance_km": round(mean_d_km, 4),
+                "peak_distance_km": round(pk_d_km, 4),
+                "peak_width_km": round(pk_w_km, 4),
+                "area_km2": round(area_total_km2, 4),
+                "bin_width_km": round(bin_w_km, 5),
+                "bins_x_km": [round(float(v), 4) for v in bin_centers],
+                "bins_w_km": [round(float(v), 4) for v in w_smooth],
+                "dist_q": dist_q,
+                "hillshade_q": hs_q,
+                "pour_xy": pour_xy,
+                "basin_rings": basin_rings,
+                "main_channel_lines": mc_lines,
+                "network_lines": net_lines,
+            }
+
+            return [
+                {"distance_km": round(float(xv), 4), "width_km": round(float(wv), 4)}
+                for xv, wv in zip(bin_centers, w_smooth)
+            ]
+
+        # Respaldo geométrico clásico (solo si no existe MDE o SciPy)
         if self._channel_graph is None or self._main_channel_result is None:
             return []
 
@@ -465,37 +824,22 @@ class MorphometricsEngine:
 
         env = self.basin_geom.GetEnvelope()
         diagonal = math.hypot(env[1] - env[0], env[3] - env[2]) * 1.5
-
-        def point_and_tangent_at(target_dist):
-            for i in range(1, len(cum_dist)):
-                if cum_dist[i] >= target_dist:
-                    d0, d1 = cum_dist[i - 1], cum_dist[i]
-                    x0, y0 = ordered_points[i - 1]
-                    x1, y1 = ordered_points[i]
-                    t = (target_dist - d0) / (d1 - d0) if d1 > d0 else 0.0
-                    x = x0 + t * (x1 - x0)
-                    y = y0 + t * (y1 - y0)
-                    return x, y, (x1 - x0), (y1 - y0)
-            x, y = ordered_points[-1]
-            x_prev, y_prev = ordered_points[-2]
-            return x, y, (x - x_prev), (y - y_prev)
+        # Eje global estable cabecera -> salida (evita rotaciones abruptas por meandros)
+        gx_axis = ordered_points[-1][0] - ordered_points[0][0]
+        gy_axis = ordered_points[-1][1] - ordered_points[0][1]
+        g_norm = math.hypot(gx_axis, gy_axis)
+        if g_norm <= 1e-6:
+            return []
+        px, py = -gy_axis / g_norm, gx_axis / g_norm
 
         stations = []
         for i in range(n_stations + 1):
-            target_dist = (i / n_stations) * total_length
-            x, y, dx, dy = point_and_tangent_at(target_dist)
-            seg_len = math.hypot(dx, dy)
-            if seg_len == 0:
-                continue
-
-            px, py = -dy / seg_len, dx / seg_len
-            p1 = (x - px * diagonal, y - py * diagonal)
-            p2 = (x + px * diagonal, y + py * diagonal)
-
+            frac = i / n_stations
+            x = ordered_points[0][0] + frac * gx_axis
+            y = ordered_points[0][1] + frac * gy_axis
             perp_line = ogr.Geometry(ogr.wkbLineString)
-            perp_line.AddPoint(*p1)
-            perp_line.AddPoint(*p2)
-
+            perp_line.AddPoint(x - px * diagonal, y - py * diagonal)
+            perp_line.AddPoint(x + px * diagonal, y + py * diagonal)
             clipped = perp_line.Intersection(self.basin_geom)
             width_m = 0.0
             if clipped and not clipped.IsEmpty():
@@ -503,21 +847,8 @@ class MorphometricsEngine:
                 if geom_type == ogr.wkbLineString:
                     width_m = clipped.Length()
                 elif geom_type == ogr.wkbMultiLineString:
-                    width_m = sum(
-                        clipped.GetGeometryRef(j).Length()
-                        for j in range(clipped.GetGeometryCount())
-                    )
-                elif geom_type == ogr.wkbGeometryCollection:
-                    for j in range(clipped.GetGeometryCount()):
-                        sub = clipped.GetGeometryRef(j)
-                        sub_type = ogr.GT_Flatten(sub.GetGeometryType())
-                        if sub_type == ogr.wkbLineString:
-                            width_m += sub.Length()
-                        elif sub_type == ogr.wkbMultiLineString:
-                            for k in range(sub.GetGeometryCount()):
-                                width_m += sub.GetGeometryRef(k).Length()
-
-            dist_from_outlet_km = (total_length - target_dist) / 1000.0
+                    width_m = sum(clipped.GetGeometryRef(j).Length() for j in range(clipped.GetGeometryCount()))
+            dist_from_outlet_km = ((1.0 - frac) * g_norm) / 1000.0
             stations.append({"distance_km": dist_from_outlet_km, "width_km": width_m / 1000.0})
 
         stations.sort(key=lambda s: s["distance_km"])
@@ -527,128 +858,14 @@ class MorphometricsEngine:
         """
         Calcula el histograma real distancia–área (curva tiempo–área normalizada)
         directamente desde el MDE recortado de la cuenca para el Hidrograma
-        Unitario Instantáneo de Clark (1945).
-
-        Emplea Dijkstra sobre el grafo topográfico D8 del MDE (remuestreado a
-        máximo 180 píxeles de lado para ejecución < 0.15 s), midiendo la
-        distancia de flujo desde cada celda hasta el punto de salida (cota mínima
-        o punto final del cauce principal) con penalización suave contra pasos
-        cuesta arriba. Si el MDE no permite construir la curva, retorna
-        available=False para que Clark use la curva sintética estándar HEC-HMS.
+        Unitario Instantáneo de Clark (1945), reutilizando el campo D8 en caché.
         """
-        if not self.dem_path or not os.path.isfile(self.dem_path):
-            return {"available": False, "source": "none"}
+        field = self._compute_flow_distance_field()
+        if field is None:
+            return dict(self._flow_dist_cache or {"available": False, "source": "none"})
 
-        try:
-            from scipy.sparse import csr_matrix
-            from scipy.sparse.csgraph import dijkstra
-        except Exception:
-            return {"available": False, "source": "no_scipy"}
-
-        ds = gdal.Open(self.dem_path)
-        if ds is None:
-            return {"available": False, "source": "open_error"}
-        gt = ds.GetGeoTransform()
-        nx_raw, ny_raw = ds.RasterXSize, ds.RasterYSize
-        band = ds.GetRasterBand(1)
-        nodata = band.GetNoDataValue()
-        arr_raw = band.ReadAsArray().astype(float)
-        ds = None
-
-        if nx_raw < 3 or ny_raw < 3:
-            return {"available": False, "source": "too_small"}
-
-        # Remuestreo uniforme ligero si el ráster es grande (máx. 180 px de lado)
-        max_dim = max(nx_raw, ny_raw)
-        stride = max(1, int(math.ceil(max_dim / 180.0)))
-        arr = arr_raw[::stride, ::stride]
-        ny, nx = arr.shape
-        dx = abs(float(gt[1])) * stride
-        dy = abs(float(gt[5])) * stride
-        d_diag = math.hypot(dx, dy)
-
-        valid = np.isfinite(arr)
-        if nodata is not None:
-            valid &= arr != nodata
-        n_valid = int(np.count_nonzero(valid))
-        if n_valid < 20:
-            return {"available": False, "source": "too_few_cells"}
-
-        # Localizar celda de salida: extremo aguas abajo del cauce principal o cota mínima
-        outlet_rc = None
-        if self._ordered_main_points:
-            ox, oy = self._ordered_main_points[-1]
-            c_est = int(round((ox - gt[0]) / (gt[1] * stride)))
-            r_est = int(round((oy - gt[3]) / (gt[5] * stride)))
-            c_est = max(0, min(nx - 1, c_est))
-            r_est = max(0, min(ny - 1, r_est))
-            if valid[r_est, c_est]:
-                outlet_rc = (r_est, c_est)
-            else:
-                vr, vc = np.nonzero(valid)
-                d2 = (vr - r_est) ** 2 + (vc - c_est) ** 2
-                idx_m = int(np.argmin(d2))
-                outlet_rc = (int(vr[idx_m]), int(vc[idx_m]))
-        if outlet_rc is None:
-            vr, vc = np.nonzero(valid)
-            idx_m = int(np.argmin(arr[vr, vc]))
-            outlet_rc = (int(vr[idx_m]), int(vc[idx_m]))
-
-        # Mapear celdas válidas a nodos 0..n_valid-1
-        node_id = np.full((ny, nx), -1, dtype=np.int32)
-        vr, vc = np.nonzero(valid)
-        node_id[vr, vc] = np.arange(n_valid, dtype=np.int32)
-        outlet_node = int(node_id[outlet_rc[0], outlet_rc[1]])
-
-        # Construir aristas dirigidas desde la salida hacia aguas arriba:
-        # u (aguas abajo) -> v (aguas arriba) con peso = distancia física * factor topográfico.
-        # Pasos cuesta arriba reales (z_v >= z_u) reciben peso ~1.0; pasos inversos
-        # por micro-imperfecciones reciben penalización moderada (4.0) para mantener conectividad.
-        offsets = [
-            (-1, 0, dy), (1, 0, dy), (0, -1, dx), (0, 1, dx),
-            (-1, -1, d_diag), (-1, 1, d_diag), (1, -1, d_diag), (1, 1, d_diag),
-        ]
-        rows_e: list[np.ndarray] = []
-        cols_e: list[np.ndarray] = []
-        weights_e: list[np.ndarray] = []
-        for dr, dc, dist_m in offsets:
-            r0_s = max(0, -dr)
-            r0_e = min(ny, ny - dr)
-            c0_s = max(0, -dc)
-            c0_e = min(nx, nx - dc)
-            r1_s, r1_e = r0_s + dr, r0_e + dr
-            c1_s, c1_e = c0_s + dc, c0_e + dc
-
-            u = node_id[r0_s:r0_e, c0_s:c0_e]
-            v = node_id[r1_s:r1_e, c1_s:c1_e]
-            both = (u >= 0) & (v >= 0)
-            if not np.any(both):
-                continue
-            zu = arr[r0_s:r0_e, c0_s:c0_e][both]
-            zv = arr[r1_s:r1_e, c1_s:c1_e][both]
-            dz = zv - zu  # positivo = sube hacia cabecera (dirección esperada desde salida)
-            # Factor topográfico suave: favorece seguir valles y cauces naturales
-            factor = np.where(dz >= -0.05, 1.0, 4.0)
-            rows_e.append(u[both])
-            cols_e.append(v[both])
-            weights_e.append(dist_m * factor)
-
-        if not rows_e:
-            return {"available": False, "source": "no_edges"}
-
-        graph = csr_matrix(
-            (np.concatenate(weights_e), (np.concatenate(rows_e), np.concatenate(cols_e))),
-            shape=(n_valid, n_valid),
-        )
-        dist_arr = dijkstra(graph, directed=True, indices=outlet_node)
-        finite_d = dist_arr[np.isfinite(dist_arr) & (dist_arr >= 0.0)]
-        if finite_d.size < 20:
-            return {"available": False, "source": "disconnected"}
-
-        # Usar percentil 99.5 para evitar que 1 píxel anómalo estire toda la normalización
-        d_max = float(np.percentile(finite_d, 99.5))
-        if d_max <= 0.0:
-            return {"available": False, "source": "zero_distance"}
+        finite_d = field["finite_d_m"]
+        d_max = float(field["d_max_m"])
         t_norm = np.clip(finite_d / d_max, 0.0, 1.0)
 
         nb = max(10, int(n_bins))
@@ -1199,8 +1416,181 @@ class MorphometricsEngine:
         t_lag_hr = ((L_ft ** 0.8) * ((S_ret + 1.0) ** 0.7)) / (1900.0 * (Y_pct ** 0.5))
         return 60.0 * (t_lag_hr / 0.6)
 
+    def compute_urban_hydraulics(self, main_channel: dict) -> Optional[dict]:
+        """
+        Ejecuta el análisis hidráulico urbano (Nivel 1 rápido o Nivel 2 red
+        pluvial Excel/CSV/SWMM .inp) cuando el usuario selecciona régimen urbano
+        en Paso 4. Si está activo el modo mixto/combinado sobre cauce D8, divide
+        el cauce principal en el punto de descarga y estima el tiempo de tránsito
+        en cauce abierto (Kirpich <= 1.5 km / Témez > 1.5 km / Manning).
+        """
+        cfg = self.urban_config or {}
+        mode = str(cfg.get("mode") or "natural")
+        if mode not in ("urban_level1", "urban_level2"):
+            return None
+
+        def _opt_float(key: str, default: Optional[float]) -> Optional[float]:
+            v = cfg.get(key)
+            if v is None:
+                return default
+            return float(v)
+
+        def _opt_int(key: str, default: int) -> int:
+            v = cfg.get(key)
+            if v is None:
+                return default
+            return int(v)
+
+        if mode == "urban_level1":
+            self._log("Calculando hidráulica urbana — Nivel 1 (Manning + HEC-22)...", 80)
+            line_source = str(cfg.get("line_source") or "").strip().lower()
+            if not line_source:
+                line_source = "manual" if bool(cfg.get("use_custom_length", False)) else "d8"
+
+            line_geom = None
+            use_custom_z = bool(cfg.get("use_custom_elevations", False))
+            if line_source == "qgis_line":
+                polylines = cfg.get("line_polylines") or []
+                invert_depth_m = float(
+                    _opt_float("invert_depth_m", 1.50)
+                    if cfg.get("invert_depth_m") is not None
+                    else 1.50
+                )
+                target_xy = (
+                    (float(cfg["discharge_x"]), float(cfg["discharge_y"]))
+                    if (
+                        cfg.get("combined_enabled")
+                        and cfg.get("discharge_x") is not None
+                        and cfg.get("discharge_y") is not None
+                    )
+                    else (float(self.pour_x), float(self.pour_y))
+                )
+                line_geom = extract_urban_line_geometry(
+                    polylines,
+                    self.dem_path,
+                    invert_depth_m=invert_depth_m,
+                    target_xy=target_xy,
+                )
+                length_m = float(line_geom["length_m"])
+                ch_src = "capa_linea_qgis"
+                if use_custom_z and cfg.get("z_start_m") is not None and cfg.get("z_end_m") is not None:
+                    z_start = float(cfg["z_start_m"])
+                    z_end = float(cfg["z_end_m"])
+                    slope_pct = cfg.get("slope_pct")
+                else:
+                    z_start = float(line_geom["z_invert_start_m"])
+                    z_end = float(line_geom["z_invert_end_m"])
+                    slope_pct = float(line_geom["slope_pct"])
+            else:
+                raw_len = cfg.get("length_m")
+                if line_source == "manual" and raw_len is not None and float(raw_len) > 0.0:
+                    length_m = float(raw_len)
+                    ch_src = "longitud_manual"
+                else:
+                    length_m = float(main_channel.get("length_m") or 0.0)
+                    ch_src = "cauce_d8"
+
+                if use_custom_z and cfg.get("z_start_m") is not None and cfg.get("z_end_m") is not None:
+                    z_start = float(cfg["z_start_m"])
+                    z_end = float(cfg["z_end_m"])
+                else:
+                    z_start = main_channel.get("elevation_headwater_m")
+                    z_end = main_channel.get("elevation_outlet_m")
+
+                slope_pct = cfg.get("slope_pct")
+                if slope_pct is None and main_channel.get("slope_ts_pct"):
+                    slope_pct = float(main_channel["slope_ts_pct"])
+
+            sec_type = str(cfg.get("section_type") or "circular")
+            res = compute_urban_level1(
+                length_m=length_m,
+                z_start_m=z_start,
+                z_end_m=z_end,
+                slope_pct=slope_pct,
+                section_type=sec_type,
+                diameter_m=_opt_float("diameter_m", 0.60 if sec_type == "circular" else None),
+                width_m=_opt_float("width_m", None),
+                height_m=_opt_float("height_m", None),
+                side_slope_z=float(_opt_float("side_slope_z", 1.0) or 1.0),
+                manning_n=float(_opt_float("manning_n", 0.013) or 0.013),
+                material=str(cfg.get("material") or "concreto"),
+                fill_ratio=float(_opt_float("fill_ratio", 0.80) or 0.80),
+                t_entry_min=float(_opt_float("t_entry_min", 10.0) if cfg.get("t_entry_min") is not None else 10.0),
+                n_manholes=_opt_int("n_manholes", 0),
+                k_manhole_avg=float(_opt_float("k_manhole_avg", 0.50) if cfg.get("k_manhole_avg") is not None else 0.50),
+                channel_source=ch_src,
+            )
+            if line_geom is not None:
+                res["qgis_line_geometry"] = {
+                    "layer_name": str(cfg.get("line_layer_name") or ""),
+                    "invert_depth_m": line_geom["invert_depth_m"],
+                    "z_surface_start_m": line_geom["z_surface_start_m"],
+                    "z_surface_end_m": line_geom["z_surface_end_m"],
+                    "z_invert_start_m": line_geom["z_invert_start_m"],
+                    "z_invert_end_m": line_geom["z_invert_end_m"],
+                    "n_segments": line_geom["n_segments"],
+                }
+        else:
+            # Nivel 2: red pluvial detallada desde Excel (.xlsx) / CSV (.csv) / EPA SWMM (.inp)
+            self._log("Calculando hidráulica urbana — Nivel 2 (red pluvial por tramos)...", 80)
+            reaches_in = cfg.get("reaches")
+            file_path = str(cfg.get("network_file") or "").strip()
+            if not reaches_in:
+                if not file_path:
+                    raise ValueError(
+                        "Modo Urbano Nivel 2 requiere cargar un archivo Excel (.xlsx), CSV (.csv) "
+                        "o modelo EPA SWMM (.inp) con la red pluvial."
+                    )
+                reaches_in = load_urban_network_table(file_path)
+
+            res = compute_urban_level2(
+                reaches_in,
+                default_t_entry_min=float(_opt_float("t_entry_min", 10.0) if cfg.get("t_entry_min") is not None else 10.0),
+                outlet_node=cfg.get("outlet_node") or None,
+                source_file=file_path,
+            )
+
+        # Acoplamiento combinado / mixto con el cauce principal D8 (si el usuario ubicó punto de descarga)
+        if (
+            bool(cfg.get("combined_enabled", False))
+            and cfg.get("discharge_x") is not None
+            and cfg.get("discharge_y") is not None
+        ):
+            ordered_pts = self._ordered_main_points or []
+            if len(ordered_pts) >= 2:
+                self._log("Dividiendo cauce principal D8 en el punto de descarga pluvial...", 84)
+                split_res = split_main_channel_at_point(
+                    ordered_pts,
+                    main_channel.get("longitudinal_profile") or [],
+                    (float(cfg["discharge_x"]), float(cfg["discharge_y"])),
+                    combined_mode=str(cfg.get("combined_mode") or "urban_to_channel"),
+                    channel_method=str(cfg.get("channel_method") or "auto"),
+                    channel_n=float(_opt_float("channel_n", 0.035) or 0.035),
+                    channel_width_m=float(_opt_float("channel_width_m", 3.0) or 3.0),
+                    channel_depth_m=float(_opt_float("channel_depth_m", 0.80) or 0.80),
+                    urban_length_m=float(res.get("total_length_m") or 0.0),
+                )
+                tc_net = float(res["tc_urban_min"])
+                t_ch = float(split_res["channel_travel_time_min"])
+                tc_comb = round(tc_net + t_ch, 2)
+                res["combined_channel"] = split_res
+                res["tc_network_only_min"] = round(tc_net, 2)
+                res["channel_travel_time_min"] = round(t_ch, 2)
+                res["tc_combined_min"] = tc_comb
+                res["lag_channel_min"] = round(t_ch, 2)
+                if split_res.get("topology") == "series_urban":
+                    res["tc_urban_min"] = tc_comb
+                if split_res.get("warnings"):
+                    res.setdefault("warnings", []).extend(split_res["warnings"])
+
+        return res
+
     def compute_time_of_concentration(
-        self, basic: dict, main_channel: dict, relief: Optional[dict] = None
+        self,
+        basic: dict,
+        main_channel: dict,
+        relief: Optional[dict] = None,
+        urban_hydraulics: Optional[dict] = None,
     ) -> dict:
         self._log("Calculando tiempos de concentración (en minutos)...", 92)
 
@@ -1261,27 +1651,80 @@ class MorphometricsEngine:
                 "domain_note": dom_note,
             })
 
+        # Calcular mediana y promedio empíricos de referencia (antes de anteponer el método urbano)
+        empirical_ref_vals = sorted(m["minutes"] for m in methods if m.get("in_domain", True))
+        if not empirical_ref_vals and methods:
+            empirical_ref_vals = sorted(m["minutes"] for m in methods)
+
+        urban_tc_min: Optional[float] = None
+        is_parallel_mixed = False
+        if urban_hydraulics and urban_hydraulics.get("enabled") and urban_hydraulics.get("tc_urban_min"):
+            urban_tc_min = float(urban_hydraulics["tc_urban_min"])
+            comb = urban_hydraulics.get("combined_channel") or {}
+            is_parallel_mixed = (comb.get("topology") == "parallel_mixed")
+            lvl_tag = (
+                "Hidráulica Urbana — Nivel 2 (Red Pluvial Crítica)"
+                if urban_hydraulics.get("mode") == "urban_level2"
+                else "Hidráulica Urbana — Nivel 1 (Manning + HEC-22)"
+            )
+            if is_parallel_mixed:
+                note_u = (
+                    f"Rama urbana en paralelo (te={urban_hydraulics['t_entry_min']:.1f} + "
+                    f"red={urban_hydraulics['t_travel_min']:.2f} min; desfase cauce Δt={comb.get('channel_travel_time_min', 0.0):.2f} min → "
+                    f"usar Hidrograma Compuesto Mixto en Paso 6)"
+                )
+            elif comb.get("topology") == "series_urban":
+                note_u = (
+                    f"Adoptado en serie (red={urban_hydraulics.get('tc_network_only_min', urban_tc_min):.2f} + "
+                    f"cauce={comb.get('channel_travel_time_min', 0.0):.2f} min; V_red={urban_hydraulics['mean_velocity_ms']:.2f} m/s)"
+                )
+            else:
+                note_u = (
+                    f"Adoptado (te={urban_hydraulics['t_entry_min']:.1f} min + "
+                    f"tránsito={urban_hydraulics['t_travel_min']:.2f} min; "
+                    f"V={urban_hydraulics['mean_velocity_ms']:.2f} m/s)"
+                )
+            methods.insert(0, {
+                "method": lvl_tag,
+                "value": round(urban_tc_min, 2),
+                "unit": "min",
+                "minutes": urban_tc_min,
+                "in_domain": True,
+                "is_urban_adopted": not is_parallel_mixed,
+                "domain_note": note_u,
+            })
+
         summary = None
         storage_coef_min = None
-        if methods:
-            # Calcular mediana y promedio de referencia sobre los métodos dentro de dominio físico
-            in_dom_vals = sorted(m["minutes"] for m in methods if m.get("in_domain", True))
-            ref_vals = in_dom_vals if in_dom_vals else sorted(m["minutes"] for m in methods)
+        if empirical_ref_vals or urban_tc_min is not None:
+            ref_vals = empirical_ref_vals if empirical_ref_vals else [urban_tc_min]
             n_ref = len(ref_vals)
             median_min = (
                 ref_vals[n_ref // 2]
                 if n_ref % 2 == 1
                 else 0.5 * (ref_vals[n_ref // 2 - 1] + ref_vals[n_ref // 2])
             )
+            if is_parallel_mixed:
+                adopted_tc = median_min
+                adopted_src = "mixed_parallel"
+            elif urban_tc_min is not None:
+                adopted_tc = urban_tc_min
+                adopted_src = str(urban_hydraulics.get("mode"))
+            else:
+                adopted_tc = median_min
+                adopted_src = "empirical_median"
             # Coeficiente de almacenamiento preliminar de Clark (R/(Tc+R)=0.60 -> R=1.5*Tc)
-            storage_coef_min = 1.5 * median_min
+            storage_coef_min = 1.5 * adopted_tc
             out_dom_names = [m["method"] for m in methods if not m.get("in_domain", True)]
             summary = {
                 "mean_minutes": sum(ref_vals) / n_ref,
                 "median_minutes": median_min,
+                "urban_tc_minutes": urban_tc_min,
+                "adopted_tc_minutes": adopted_tc,
+                "adopted_source": adopted_src,
                 "min_minutes": ref_vals[0],
                 "max_minutes": ref_vals[-1],
-                "in_domain_count": len(in_dom_vals),
+                "in_domain_count": len(empirical_ref_vals),
                 "total_count": len(methods),
                 "out_of_domain_methods": out_dom_names,
                 "storage_coefficient_clark_min": storage_coef_min,
@@ -1676,6 +2119,106 @@ class MorphometricsEngine:
                         f"del MDE ({cell_side_m:.0f} m); rama fluvial evaluada localmente antes de la planicie."
                     )
 
+        # Paso 4c: En MDEs finos (<= 5 m, ej. LiDAR / fotogrametría 1–5 m), buscar la
+        # doble escala geomorfológica real sobre la curva S(A) desde 2 píxeles sin
+        # dejar que el piso rígido de 500 m² oculte el primer pico (Montgomery & Dietrich 1992;
+        # Clubb et al. 2014):
+        #   - 1.º pico real: transición micro-divisoria / ladera → surco inicial (descenso sostenido).
+        #   - 2.º pico fluvial (opcional): inicio de incisión en quebrada/cauce concentrado (0.05–15% A).
+        fine_rollover = False
+        secondary_peak: Optional[dict] = None
+        if best_split is None and cell_side_m <= 5.0:
+            min_fine_log = math.log10((2.0 * cell_area_m2) / 1_000_000.0)
+            fine_peaks = [
+                k for k in range(1, len(bx_fit) - 2)
+                if min_fine_log <= bx_fit[k] <= max_log_a_split
+                and by_fit[k] >= by_fit[k - 1]
+                and by_fit[k] > by_fit[k + 1]
+            ]
+
+            def _fit_descending_limb(k_pk: int, min_theta: float = 0.05):
+                # Seguir la rama descendente local hasta el primer valle relevante o +2.0 décadas
+                end_k = k_pk + 1
+                min_y = float(by_fit[k_pk])
+                while end_k < len(bx_fit) and (bx_fit[end_k] - bx_fit[k_pk]) <= 2.2:
+                    if float(by_fit[end_k]) <= min_y + 0.008:
+                        min_y = min(min_y, float(by_fit[end_k]))
+                        end_k += 1
+                    else:
+                        break
+                loc_f = np.arange(k_pk, end_k, dtype=int)
+                if loc_f.size < 3:
+                    return None
+                m2_c, b2_c = np.polyfit(bx_fit[loc_f], by_fit[loc_f], 1)
+                theta_c = float(-m2_c)
+                if theta_c < min_theta:
+                    return None
+                m1_c = (
+                    float((by_fit[k_pk] - by_fit[0]) / max(bx_fit[k_pk] - bx_fit[0], 1e-6))
+                    if k_pk >= 1 else 0.0
+                )
+                b1_c = float(by_fit[k_pk] - m1_c * bx_fit[k_pk])
+                y_f = by_fit[loc_f]
+                p_f = float(m2_c) * bx_fit[loc_f] + float(b2_c)
+                ss_t = float(np.sum((y_f - np.mean(y_f)) ** 2))
+                ss_r = float(np.sum((y_f - p_f) ** 2))
+                r2_c = max(0.0, min(1.0, (1.0 - ss_r / ss_t) if ss_t > 1e-12 else 0.0))
+                return (m1_c, b1_c, float(m2_c), float(b2_c), r2_c, float(bx_fit[loc_f[-1]]))
+
+            pk1_k = None
+            pk1_fit = None
+            for cand_k in fine_peaks:
+                fit_res = _fit_descending_limb(cand_k, min_theta=0.05)
+                if fit_res is not None:
+                    pk1_k = cand_k
+                    pk1_fit = fit_res
+                    break
+
+            if pk1_k is not None and pk1_fit is not None:
+                best_split = pk1_k
+                best_params = pk1_fit[:5]
+                fine_rollover = True
+
+                # Buscar segundo pico fluvial mesoescalar (escala de inicio de cauce/quebrada)
+                pk2_candidates = [
+                    k for k in fine_peaks
+                    if k > pk1_k
+                    and (bx_fit[k] - bx_fit[pk1_k]) >= 0.80
+                    and (10.0 ** float(bx_fit[k])) >= 0.0005  # >= 0.05 ha (500 m²)
+                ]
+                for cand_k2 in pk2_candidates:
+                    fit2 = _fit_descending_limb(cand_k2, min_theta=0.08)
+                    if fit2 is not None:
+                        au2_km2 = float(10.0 ** bx_fit[cand_k2])
+                        secondary_peak = {
+                            "area_km2": round(au2_km2, 6),
+                            "area_ha": round(au2_km2 * 100.0, 4),
+                            "area_m2": round(au2_km2 * 1_000_000.0, 1),
+                            "flint_theta": round(float(-fit2[2]), 4),
+                            "flint_ks": round(float(10.0 ** fit2[3]), 4),
+                            "flint_r2": round(float(fit2[4]), 4),
+                            "limb_end_km2": round(float(10.0 ** fit2[5]), 6),
+                        }
+                        break
+
+                au1_ha_tmp = (10.0 ** float(bx_fit[pk1_k])) * 100.0
+                au1_m2_tmp = au1_ha_tmp * 10_000.0
+                if secondary_peak is not None:
+                    detection_regime = "mde_fino_doble_escala"
+                    regime_note = (
+                        f"MDE de alta resolución ({cell_side_m:.1f} m) con doble escala física en S–A: "
+                        f"1.º pico en {au1_ha_tmp:.4f} ha ({au1_m2_tmp:.0f} m², transición ladera → surco inicial, "
+                        f"θ₁ = {float(-pk1_fit[2]):.2f}) y 2.º pico fluvial en {secondary_peak['area_ha']:.2f} ha "
+                        f"({secondary_peak['area_m2']:.0f} m², inicio de incisión en cauce/quebrada, "
+                        f"θ₂ = {secondary_peak['flint_theta']:.2f})."
+                    )
+                else:
+                    detection_regime = "rollover_mde_fino"
+                    regime_note = (
+                        f"Rollover S–A resuelto en el 1.º pico real sobre MDE fino ({cell_side_m:.1f} m): "
+                        f"Au = {au1_ha_tmp:.4f} ha ({au1_m2_tmp:.0f} m², θ = {float(-pk1_fit[2]):.2f})."
+                    )
+
         # Calcular siempre el codo geométrico de sensibilidad Dd(Au) como referencia operativa
         in_win = [
             p for p in sensitivity_curve
@@ -1700,31 +2243,19 @@ class MorphometricsEngine:
             theta = float(-m2)
             ks = float(10.0 ** b2)
         else:
-            # En MDEs finos (<= 5 m, ej. LiDAR urbano 1 m) puede existir un pico
-            # temprano de micro-relieve seguido de descenso limpio y un segundo pico
-            # (knickpoint/alcantarilla). Reportar referencia operativa desde el codo
-            # Dd(Au) y advertir explícitamente sobre bimodalidad / knickpoints.
-            if cell_side_m <= 5.0:
-                detection_regime = "mde_fino_bimodal_dd"
-                regime_note = (
-                    f"MDE de alta resolución ({cell_side_m:.1f} m): se filtraron picos secundarios "
-                    "(knickpoints o artefactos urbanos) en la cola S–A; se adopta como referencia "
-                    "operativa el codo de sensibilidad Dd(Au) dentro de la ventana física."
-                )
-            else:
-                detection_regime = "sin_rollover_resuelto_mde"
-                regime_note = (
-                    "Sin rollover fluvial claro en la curva S–A con la resolución actual del MDE; "
-                    "se reporta como referencia operativa el codo de sensibilidad Dd(Au) (sin colocar "
-                    "una marca artificial sobre un valle de S–A ni forzar θ negativo)."
-                )
+            detection_regime = "sin_rollover_resuelto_mde"
+            regime_note = (
+                "Sin rollover fluvial claro en la curva S–A con la resolución actual del MDE; "
+                "se reporta como referencia operativa el codo de sensibilidad Dd(Au) únicamente en el panel derecho "
+                "(sin colocar marcas artificiales sobre valles de S–A ni forzar θ negativo)."
+            )
             au_km2 = max(min_area_split_km2, min(max_area_split_km2, dd_elbow_km2))
             m1, b1, r2_fluvial = None, None, 0.0
             theta, ks = None, None
 
         au_m2 = au_km2 * 1_000_000.0
         au_ha = au_km2 * 100.0
-        min_cell_floor = 2 if coarse_rollover else min_cells_split
+        min_cell_floor = 2 if (coarse_rollover or fine_rollover) else min_cells_split
         au_cells = max(min_cell_floor, int(round(au_m2 / cell_area_m2)))
 
         # Submuestra ligera (500 puntos) para nube de fondo en gráficos
@@ -1743,6 +2274,7 @@ class MorphometricsEngine:
             "threshold_area_m2": round(au_m2, 1),
             "threshold_cells": au_cells,
             "dd_elbow_ha": dd_elbow_ha,
+            "secondary_fluvial_peak": secondary_peak,
             "flint_theta": round(theta, 4) if theta is not None else None,
             "flint_ks": round(ks, 4) if ks is not None else None,
             "flint_r2": round(r2_fluvial, 4),
@@ -1765,10 +2297,13 @@ class MorphometricsEngine:
     def compute_all(self) -> dict:
         basic = self.compute_basic()
         main_channel = self.compute_main_channel()
+        urban_hydraulics = self.compute_urban_hydraulics(main_channel)
         network = self.compute_network(basic)
         relief = self.compute_relief(basic, main_channel, network=network)
         shape = self.compute_shape(basic, main_channel)
-        tc = self.compute_time_of_concentration(basic, main_channel, relief=relief)
+        tc = self.compute_time_of_concentration(
+            basic, main_channel, relief=relief, urban_hydraulics=urban_hydraulics
+        )
         width_function = self.compute_width_function()
         time_area_histogram = self.compute_time_area_histogram()
         threshold_area = self.compute_threshold_area_curve(basic)
@@ -1781,8 +2316,10 @@ class MorphometricsEngine:
             "shape": shape,
             "network": network,
             "main_channel": main_channel,
+            "urban_hydraulics": urban_hydraulics,
             "time_of_concentration": tc,
             "width_function": width_function,
+            "width_spatial_map": self._width_spatial_map,
             "time_area_histogram": time_area_histogram,
             "threshold_area": threshold_area,
         }

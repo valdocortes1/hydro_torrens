@@ -843,6 +843,242 @@ def convolve_hyetograph_with_uh(
     }
 
 
+def _shift_hydrograph_volume_preserving(q_arr: np.ndarray, lag_min: float, dt_min: float) -> np.ndarray:
+    """
+    Desplaza un hidrograma discreto hacia adelante en el tiempo `lag_min` (>= 0)
+    conservando exactamente el volumen total (interpolación lineal fraccional).
+    """
+    lag = max(0.0, float(lag_min))
+    if lag <= 1e-9 or q_arr.size == 0:
+        return q_arr.copy()
+    lag_steps = lag / float(dt_min)
+    k0 = int(math.floor(lag_steps))
+    frac = lag_steps - float(k0)
+    out_len = q_arr.size + k0 + (1 if frac > 1e-9 else 0)
+    out = np.zeros(out_len, dtype=float)
+    out[k0:k0 + q_arr.size] += (1.0 - frac) * q_arr
+    if frac > 1e-9:
+        out[k0 + 1:k0 + 1 + q_arr.size] += frac * q_arr
+    return out
+
+
+def _detect_bimodal_peaks(times_min: list[float], q_arr: np.ndarray, dt_min: float) -> tuple[bool, list[dict]]:
+    """
+    Detecta si un hidrograma compuesto presenta comportamiento bimodal
+    (dos picos locales bien definidos: pico urbano rápido + pico natural tardío).
+    """
+    n = int(q_arr.size)
+    if n < 5:
+        return False, []
+    q_max = float(np.max(q_arr))
+    if q_max <= 1e-9:
+        return False, []
+
+    min_sep_steps = max(2, int(round(3.0 / max(float(dt_min), 0.1))))
+    raw_peaks: list[int] = []
+    for idx in range(1, n - 1):
+        if q_arr[idx] >= q_arr[idx - 1] and q_arr[idx] > q_arr[idx + 1] and q_arr[idx] >= 0.20 * q_max:
+            raw_peaks.append(idx)
+
+    # Filtrar picos vecinos demasiado cercanos conservando el mayor
+    filtered: list[int] = []
+    for idx in raw_peaks:
+        if not filtered or (idx - filtered[-1]) >= min_sep_steps:
+            filtered.append(idx)
+        elif q_arr[idx] > q_arr[filtered[-1]]:
+            filtered[-1] = idx
+
+    # Verificar valle real (< 92 % del menor pico) entre pares consecutivos
+    prominent: list[int] = []
+    for idx in filtered:
+        if not prominent:
+            prominent.append(idx)
+            continue
+        prev = prominent[-1]
+        valley = float(np.min(q_arr[prev:idx + 1]))
+        smaller_pk = min(float(q_arr[prev]), float(q_arr[idx]))
+        if valley < 0.92 * smaller_pk:
+            prominent.append(idx)
+        elif q_arr[idx] > q_arr[prev]:
+            prominent[-1] = idx
+
+    peaks_info = [
+        {"t_min": round(float(times_min[i]), 2), "q_m3s": round(float(q_arr[i]), 3)}
+        for i in prominent
+    ]
+    return len(prominent) >= 2, peaks_info
+
+
+def compute_mixed_composite_hydrographs(
+    *,
+    area_total_km2: float,
+    urban_pct: float,
+    cn_natural_amc2: float,
+    cn_urban_amc2: float,
+    tc_natural_min: float,
+    tc_urban_min: float,
+    idf_curve: dict,
+    lag_channel_min: float = 0.0,
+    amc: str = "AMC-II",
+    ia_ratio: float = 0.20,
+    prf_natural: int = 484,
+    prf_urban: int = 600,
+    storm_duration_min: Optional[float] = None,
+    return_periods: tuple[int, ...] = RETURN_PERIODS,
+    topology: str = "parallel_mixed",
+) -> dict:
+    """
+    Hidrograma Compuesto para Cuencas Mixtas (Urbano + Natural) bajo lluvia
+    de diseño homogénea P(t) (NRCS NEH-630 Cap. 10 / TR-55 desagregado):
+
+        Q_total(t) = Q_natural(t) + Q_urbano(t - Δt_cauce)
+
+    Evita el sesgo no lineal de promediar CN_urbano y CN_natural antes de
+    calcular la lluvia efectiva Pe(t) y preserva la física del desfase temporal
+    entre la respuesta pluvial rápida y la cuenca natural (picos bimodales).
+    """
+    a_tot = float(area_total_km2)
+    u_pct = float(urban_pct)
+    tc_nat = float(tc_natural_min)
+    tc_urb = float(tc_urban_min)
+    lag_ch = max(0.0, float(lag_channel_min or 0.0))
+
+    if a_tot <= 0.0:
+        raise ValueError("El área total debe ser positiva para el Hidrograma Compuesto Mixto.")
+    if not (1.0 <= u_pct <= 99.0):
+        raise ValueError("El porcentaje urbano debe estar entre 1 % y 99 % para cuenca mixta.")
+    if tc_nat <= 0.0 or tc_urb <= 0.0:
+        raise ValueError("Tc natural y Tc urbano deben ser positivos.")
+
+    a_urb = a_tot * (u_pct / 100.0)
+    a_nat = a_tot - a_urb
+
+    dt_urb, dur_urb = choose_storm_timestep_and_duration(tc_urb, storm_duration_min=storm_duration_min)
+    dt_nat, dur_nat = choose_storm_timestep_and_duration(tc_nat, storm_duration_min=storm_duration_min)
+    dt_min = min(dt_urb, dt_nat)
+    dur_min = max(dur_urb, dur_nat)
+    # Asegurar múltiplo exacto de dt_min
+    n_steps = max(4, int(math.ceil(dur_min / dt_min)))
+    dur_min = round(n_steps * dt_min, 2)
+
+    uh_nat = build_scs_unit_hydrograph(a_nat, tc_nat, dt_min, prf=int(prf_natural))
+    uh_urb = build_scs_unit_hydrograph(a_urb, tc_urb, dt_min, prf=int(prf_urban))
+
+    by_tr: dict[str, dict] = {}
+    peak_rows: list[dict] = []
+    any_bimodal = False
+
+    for tr in return_periods:
+        tr_i = int(tr)
+        tr_s = str(tr_i)
+        hyet = build_alternating_block_hyetograph(idf_curve, tr_i, dur_min, dt_min)
+        losses_nat = apply_scs_cn_losses(hyet["precip_mm"], float(cn_natural_amc2), amc=amc, ia_ratio=ia_ratio)
+        losses_urb = apply_scs_cn_losses(hyet["precip_mm"], float(cn_urban_amc2), amc=amc, ia_ratio=ia_ratio)
+
+        h_nat = convolve_hyetograph_with_uh(
+            losses_nat["pe_mm"], uh_nat["ordinates_m3s_per_mm"], dt_min, a_nat, tc_min=tc_nat
+        )
+        h_urb = convolve_hyetograph_with_uh(
+            losses_urb["pe_mm"], uh_urb["ordinates_m3s_per_mm"], dt_min, a_urb, tc_min=tc_urb
+        )
+
+        q_nat_arr = np.asarray(h_nat["q_m3s"], dtype=float)
+        q_urb_raw = np.asarray(h_urb["q_m3s"], dtype=float)
+        q_urb_shifted = _shift_hydrograph_volume_preserving(q_urb_raw, lag_ch, dt_min)
+
+        n_len = max(q_nat_arr.size, q_urb_shifted.size)
+        q_nat_pad = np.zeros(n_len, dtype=float)
+        q_urb_pad = np.zeros(n_len, dtype=float)
+        q_nat_pad[:q_nat_arr.size] = q_nat_arr
+        q_urb_pad[:q_urb_shifted.size] = q_urb_shifted
+        q_tot = q_nat_pad + q_urb_pad
+
+        times_min = [round(float(idx) * float(dt_min), 2) for idx in range(n_len)]
+        q_pk_tot = float(np.max(q_tot)) if n_len else 0.0
+        tp_tot_min = float(times_min[int(np.argmax(q_tot))]) if n_len else 0.0
+        q_pk_nat = float(np.max(q_nat_pad)) if n_len else 0.0
+        tp_nat_min = float(times_min[int(np.argmax(q_nat_pad))]) if n_len else 0.0
+        q_pk_urb = float(np.max(q_urb_pad)) if n_len else 0.0
+        tp_urb_min = float(times_min[int(np.argmax(q_urb_pad))]) if n_len else 0.0
+
+        is_bimodal, peaks_info = _detect_bimodal_peaks(times_min, q_tot, dt_min)
+        if is_bimodal:
+            any_bimodal = True
+
+        dt_s = float(dt_min) * 60.0
+        vol_tot_m3 = float(np.sum(q_tot) * dt_s)
+        vol_exp_m3 = (
+            float(sum(losses_nat["pe_mm"])) * a_nat + float(sum(losses_urb["pe_mm"])) * a_urb
+        ) * 1000.0
+        mb_err_pct = (
+            abs(vol_tot_m3 - vol_exp_m3) / vol_exp_m3 * 100.0
+            if vol_exp_m3 > 1e-6
+            else 0.0
+        )
+
+        by_tr[tr_s] = {
+            "tr": tr_i,
+            "times_min": times_min,
+            "q_natural_m3s": [round(float(v), 4) for v in q_nat_pad],
+            "q_urban_m3s": [round(float(v), 4) for v in q_urb_pad],
+            "q_total_m3s": [round(float(v), 4) for v in q_tot],
+            "q_peak_natural_m3s": round(q_pk_nat, 3),
+            "tp_natural_min": round(tp_nat_min, 2),
+            "q_peak_urban_m3s": round(q_pk_urb, 3),
+            "tp_urban_min": round(tp_urb_min, 2),
+            "q_peak_total_m3s": round(q_pk_tot, 3),
+            "tp_total_min": round(tp_tot_min, 2),
+            "is_bimodal": is_bimodal,
+            "peaks": peaks_info,
+            "pe_natural_mm": losses_nat["total_pe_mm"],
+            "pe_urban_mm": losses_urb["total_pe_mm"],
+            "volume_hm3": round(vol_tot_m3 / 1_000_000.0, 4),
+            "volume_m3": round(vol_tot_m3, 1),
+            "mass_balance_error_pct": round(mb_err_pct, 4),
+        }
+        peak_rows.append({
+            "tr": tr_i,
+            "total_precip_mm": round(hyet["total_precip_mm"], 2),
+            "pe_natural_mm": losses_nat["total_pe_mm"],
+            "pe_urban_mm": losses_urb["total_pe_mm"],
+            "q_natural_m3s": round(q_pk_nat, 3),
+            "tp_natural_min": round(tp_nat_min, 2),
+            "q_urban_m3s": round(q_pk_urb, 3),
+            "tp_urban_min": round(tp_urb_min, 2),
+            "q_composite_m3s": round(q_pk_tot, 3),
+            "tp_composite_min": round(tp_tot_min, 2),
+            "is_bimodal": is_bimodal,
+            "volume_hm3": round(vol_tot_m3 / 1_000_000.0, 4),
+            "mass_balance_error_pct": round(mb_err_pct, 4),
+        })
+
+    return {
+        "enabled": True,
+        "topology": str(topology or "parallel_mixed"),
+        "area_total_km2": round(a_tot, 4),
+        "area_urban_km2": round(a_urb, 4),
+        "area_natural_km2": round(a_nat, 4),
+        "urban_pct": round(u_pct, 2),
+        "natural_pct": round(100.0 - u_pct, 2),
+        "cn_urban_amc2": round(float(cn_urban_amc2), 2),
+        "cn_natural_amc2": round(float(cn_natural_amc2), 2),
+        "cn_urban_effective": round(adjust_cn_for_amc(float(cn_urban_amc2), amc), 2),
+        "cn_natural_effective": round(adjust_cn_for_amc(float(cn_natural_amc2), amc), 2),
+        "tc_urban_min": round(tc_urb, 2),
+        "tc_natural_min": round(tc_nat, 2),
+        "lag_channel_min": round(lag_ch, 2),
+        "prf_urban": int(prf_urban),
+        "prf_natural": int(prf_natural),
+        "dt_min": round(dt_min, 2),
+        "storm_duration_min": round(dur_min, 1),
+        "amc": str(amc),
+        "ia_ratio": round(float(ia_ratio), 3),
+        "any_bimodal": any_bimodal,
+        "peak_rows": peak_rows,
+        "hydrographs_by_tr": by_tr,
+    }
+
+
 class UnitHydrographEngine:
     """Orquestador de Hidrogramas Unitarios Sintéticos para todos los Tr."""
 
@@ -863,6 +1099,7 @@ class UnitHydrographEngine:
         clark_r_min: Optional[float] = None,
         storm_duration_min: Optional[float] = None,
         return_periods: tuple[int, ...] = RETURN_PERIODS,
+        mixed_config: Optional[dict] = None,
     ) -> dict:
         """
         Ejecuta Bloques Alternos + SCS-CN + HU SCS + HU Snyder + HU Clark
@@ -961,6 +1198,26 @@ class UnitHydrographEngine:
             area_km2=a,
             uh_result=payload,
         )
+        if mixed_config and bool(mixed_config.get("enabled")):
+            u_pct = float(mixed_config.get("urban_pct") or 0.0)
+            if 1.0 <= u_pct <= 99.0:
+                payload["mixed_composite"] = compute_mixed_composite_hydrographs(
+                    area_total_km2=a,
+                    urban_pct=u_pct,
+                    cn_natural_amc2=float(mixed_config.get("cn_natural_amc2") or cn_amc2),
+                    cn_urban_amc2=float(mixed_config.get("cn_urban_amc2") or max(cn_amc2, 88.0)),
+                    tc_natural_min=float(mixed_config.get("tc_natural_min") or tc),
+                    tc_urban_min=float(mixed_config.get("tc_urban_min") or max(5.0, min(tc * 0.5, 25.0))),
+                    idf_curve=idf_curve,
+                    lag_channel_min=float(mixed_config.get("lag_channel_min") or 0.0),
+                    amc=amc,
+                    ia_ratio=ia_ratio,
+                    prf_natural=int(mixed_config.get("prf_natural") or eff_prf),
+                    prf_urban=int(mixed_config.get("prf_urban") or 600),
+                    storm_duration_min=storm_duration_min,
+                    return_periods=return_periods,
+                    topology=str(mixed_config.get("topology") or "parallel_mixed"),
+                )
         return payload
 
 

@@ -38,11 +38,13 @@ from .report_math import (
     format_math_html,
     render_map_plate_html,
 )
+from .i18n import localize_matplotlib_figure, localize_report_html
 from .runoff_coefficient import SUAREZ_BASE_TRS
 from .unit_hydrographs import select_design_discharge
 
 
 def _fig_to_b64(fig: Figure, dpi: int = 300) -> str:
+    localize_matplotlib_figure(fig)
     FigureCanvasAgg(fig)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="#ffffff")
@@ -441,6 +443,67 @@ def _plot_flood_hydrographs_panel_b64(uh: Optional[dict]) -> Optional[str]:
         ax_q.spines["top"].set_visible(False)
         ax_q.spines["right"].set_visible(False)
 
+    return _fig_to_b64(fig)
+
+
+def _plot_mixed_composite_panel_b64(uh: Optional[dict]) -> Optional[str]:
+    """Panel 300 DPI de Hidrograma Compuesto Mixto (Q_natural + Q_urbano = Q_total) para Tr = 10, 50 y 100 años."""
+    mix = (uh or {}).get("mixed_composite") or {}
+    if not mix.get("enabled"):
+        return None
+    by_tr = mix.get("hydrographs_by_tr") or {}
+    target_trs = [t for t in ("10", "50", "100") if t in by_tr]
+    if not target_trs:
+        target_trs = list(by_tr.keys())[:3]
+    if not target_trs:
+        return None
+
+    n_cols = len(target_trs)
+    fig = Figure(figsize=(9.8, 3.2))
+    gs = fig.add_gridspec(1, n_cols, wspace=0.24, left=0.07, right=0.98, top=0.82, bottom=0.17)
+
+    for col_i, tr_s in enumerate(target_trs):
+        ent = by_tr[tr_s]
+        t_h = [t / 60.0 for t in ent["times_min"]]
+        q_tot = ent["q_total_m3s"]
+        q_nat = ent["q_natural_m3s"]
+        q_urb = ent["q_urban_m3s"]
+        max_q = max(float(ent.get("q_peak_total_m3s") or 0.0), 1e-6)
+        t_cut_h = max(float(mix.get("storm_duration_min", 180.0)) / 60.0 * 1.35, 1.5)
+        pk_i = int(max(range(len(q_tot)), key=lambda i: q_tot[i])) if q_tot else 0
+        for j in range(len(q_tot) - 1, pk_i, -1):
+            if q_tot[j] >= 0.02 * max_q:
+                t_cut_h = max(t_cut_h, t_h[j] * 1.08)
+                break
+
+        ax = fig.add_subplot(gs[0, col_i])
+        ax.plot(t_h, q_tot, "-", color="#0072b2", linewidth=2.0, label=f"Q total ({ent['q_peak_total_m3s']:.2f})")
+        ax.fill_between(t_h, q_tot, alpha=0.08, color="#0072b2")
+        ax.plot(t_h, q_nat, "--", color="#009e73", linewidth=1.55, label=f"Q natural ({ent['q_peak_natural_m3s']:.2f})")
+        ax.plot(t_h, q_urb, "-.", color="#d55e00", linewidth=1.55, label=f"Q urbano ({ent['q_peak_urban_m3s']:.2f})")
+        if ent.get("is_bimodal") and len(ent.get("peaks") or []) >= 2:
+            pks = ent["peaks"][:2]
+            ax.scatter([p["t_min"] / 60.0 for p in pks], [p["q_m3s"] for p in pks], s=26, color="#0f172a", zorder=5)
+        bm_tag = " · Bimodal" if ent.get("is_bimodal") else ""
+        ax.set_title(f"Tr = {tr_s} años{bm_tag}", fontsize=8.1)
+        ax.set_xlim(0.0, t_cut_h)
+        ax.set_ylim(bottom=0.0)
+        ax.set_xlabel("Tiempo (h)", fontsize=7.5)
+        if col_i == 0:
+            ax.set_ylabel("Caudal Q (m³/s)", fontsize=7.6)
+        ax.tick_params(labelsize=6.9)
+        ax.grid(True, linestyle="--", alpha=0.28)
+        ax.legend(loc="upper right", fontsize=6.0)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+
+    fig.suptitle(
+        f"Hidrograma Compuesto Mixto (Urbano {mix['urban_pct']:.1f}% CN={mix['cn_urban_amc2']:.0f} + "
+        f"Natural {mix['natural_pct']:.1f}% CN={mix['cn_natural_amc2']:.0f} · Δt_cauce={mix['lag_channel_min']:.1f} min)",
+        fontsize=8.6,
+        fontweight="bold",
+        y=0.96,
+    )
     return _fig_to_b64(fig)
 
 
@@ -981,8 +1044,51 @@ class RationalReportBuilder:
                 f"{_img(fig_hyet, 'Hietograma de diseño de la cuenca P(t) y lluvia efectiva Pe(t)', 'Figura 5. Hietograma de diseño de la cuenca (Bloques Alternos) mostrando precipitación total P(t), lluvia efectiva Pe(t) tras pérdidas SCS-CN, láminas acumuladas y centroide temporal para Tr = 10, 50 y 100 años.', wide=True)}"
                 f"{_img(fig_uh, 'Hidrogramas unitarios sintéticos de 1 mm', 'Figura 6. Comparativa de Hidrogramas Unitarios (1 mm de lluvia efectiva) entre Clark, Snyder y SCS/NRCS.')}"
                 f"{_img(fig_flood, 'Hidrogramas de crecida Q(t) y hietograma efectivo Pe(t)', 'Figura 7. Hietograma de tormenta P(t) y lluvia efectiva Pe(t) (panel superior) acoplado a los hidrogramas de crecida Q(t) (panel inferior) con línea de centroide Pe para Tr = 10, 50 y 100 años.', wide=True)}"
-                "</section>"
             )
+            mix_block = uh.get("mixed_composite") or {}
+            if mix_block.get("enabled") and mix_block.get("peak_rows"):
+                fig_mix = _plot_mixed_composite_panel_b64(uh)
+                m_rows_html = []
+                for mr in mix_block["peak_rows"]:
+                    tr_i = int(mr["tr"])
+                    hl_m = ' class="row-highlight"' if tr_i in (10, 50, 100) else ""
+                    bm_lbl = "Sí (2 picos)" if mr.get("is_bimodal") else "Unimodal"
+                    m_rows_html.append(
+                        f"<tr{hl_m}>"
+                        f"<td class=\"num\"><strong>{tr_i}</strong></td>"
+                        f"<td class=\"num\">{mr['pe_natural_mm']:.1f}</td>"
+                        f"<td class=\"num\">{mr['pe_urban_mm']:.1f}</td>"
+                        f"<td class=\"num\">{mr['q_natural_m3s']:.2f}</td>"
+                        f"<td class=\"num\">{mr['q_urban_m3s']:.2f}</td>"
+                        f"<td class=\"num\"><strong>{mr['q_composite_m3s']:.2f}</strong></td>"
+                        f"<td class=\"num\">{mr['tp_composite_min'] / 60.0:.2f}</td>"
+                        f"<td>{bm_lbl}</td>"
+                        f"<td class=\"num\">{mr['volume_hm3']:.4f}</td>"
+                        "</tr>"
+                    )
+                uh_section_html += (
+                    "<h3>Hidrograma compuesto de cuenca mixta (Urbano + Natural desagregado por CN y &Delta;t)</h3>"
+                    "<p class=\"equation-box\">"
+                    "<strong>Superposición física (NRCS NEH-630 Cap. 10):</strong> "
+                    "<span class=\"math-block\"><i>Q</i><sub>total</sub>(<i>t</i>) = <i>Q</i><sub>natural</sub>(<i>t</i>) + <i>Q</i><sub>urbano</sub>(<i>t</i> &minus; &Delta;<i>t</i><sub>cauce</sub>)</span><br>"
+                    f"Fracción urbana: <code>{mix_block['urban_pct']:.1f}%</code> ({mix_block['area_urban_km2']:.4f} km², CN = {mix_block['cn_urban_amc2']:.1f}, <i>T</i><sub>c,urb</sub> = {mix_block['tc_urban_min']:.2f} min, PRF = {mix_block['prf_urban']}) · "
+                    f"Fracción natural: <code>{mix_block['natural_pct']:.1f}%</code> ({mix_block['area_natural_km2']:.4f} km², CN = {mix_block['cn_natural_amc2']:.1f}, <i>T</i><sub>c,nat</sub> = {mix_block['tc_natural_min']:.2f} min, PRF = {mix_block['prf_natural']}) · "
+                    f"Desfase en cauce receptor: <code>&Delta;t = {mix_block['lag_channel_min']:.2f} min</code>."
+                    "</p>"
+                    "<div class=\"table-wrap\"><table class=\"compact-table\"><thead><tr>"
+                    "<th class=\"num\"><i>T</i><sub>r</sub> (años)</th>"
+                    "<th class=\"num\"><i>P</i><sub>e,nat</sub> (mm)</th>"
+                    "<th class=\"num\"><i>P</i><sub>e,urb</sub> (mm)</th>"
+                    "<th class=\"num\"><i>Q</i><sub>p,nat</sub> (m³/s)</th>"
+                    "<th class=\"num\"><i>Q</i><sub>p,urb</sub> (m³/s)</th>"
+                    "<th class=\"num\"><i>Q</i><sub>p,total</sub> (m³/s)</th>"
+                    "<th class=\"num\"><i>t</i><sub>p</sub> (h)</th>"
+                    "<th>Forma</th>"
+                    "<th class=\"num\">Vol. (hm³)</th>"
+                    f"</tr></thead><tbody>{''.join(m_rows_html)}</tbody></table></div>"
+                    f"{_img(fig_mix, 'Hidrograma compuesto mixto Q_natural + Q_urbano = Q_total', 'Figura 8. Hidrograma compuesto de cuenca mixta (desagregación SCS-CN urbano vs. natural con desfase hidráulico en cauce receptor) para Tr = 10, 50 y 100 años.', wide=True)}"
+                )
+            uh_section_html += "</section>"
 
         # KPIs del Resumen Ejecutivo adaptados al dominio físico de la cuenca
         if use_uh_primary:
@@ -1048,7 +1154,7 @@ class RationalReportBuilder:
             '<path d="M2 17c2-3 4-3 6 0s4 3 6 0 4-3 6 0"></path></svg>'
         )
 
-        return f"""<!DOCTYPE html>
+        return localize_report_html(f"""<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1321,7 +1427,7 @@ th.num, td.num {{ text-align: right; font-family: var(--font-mono); font-size: 0
 {lightbox_html}
 </body>
 </html>
-"""
+""")
 
     @classmethod
     def write_report(

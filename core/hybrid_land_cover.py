@@ -227,16 +227,27 @@ def compute_weighted_cn(stats: list[dict], hsg: str = "B") -> dict:
     weighted_sum = 0.0
     covered_area = 0.0
     impervious_area = 0.0
+    urb_area = 0.0
+    urb_cn_sum = 0.0
+    nat_area = 0.0
+    nat_cn_sum = 0.0
 
     for item in stats:
         code = str(item.get("code", ""))
         area = float(item.get("area_km2", 0.0) or 0.0)
         cn_val = lookup_clc_cn(code, hsg_u)
         item["cn"] = round(cn_val, 1) if cn_val is not None else None
+        norm = normalize_clc_code(code)
+        is_urb_clc = norm == "1" or norm.startswith("1.")
         if cn_val is not None and area > 0.0:
             weighted_sum += cn_val * area
             covered_area += area
-        norm = normalize_clc_code(code)
+            if is_urb_clc:
+                urb_area += area
+                urb_cn_sum += cn_val * area
+            else:
+                nat_area += area
+                nat_cn_sum += cn_val * area
         if norm.startswith(("1.1", "1.2", "5.1")):
             impervious_area += area
 
@@ -250,6 +261,7 @@ def compute_weighted_cn(stats: list[dict], hsg: str = "B") -> dict:
             "retention_s_mm": None,
             "initial_abstraction_ia_mm": None,
             "impervious_pct": 0.0,
+            "urban_natural_split": None,
         }
 
     cn2 = weighted_sum / covered_area
@@ -260,6 +272,11 @@ def compute_weighted_cn(stats: list[dict], hsg: str = "B") -> dict:
     ia_mm = 0.2 * s_mm
     imp_pct = (impervious_area / total_area * 100.0) if total_area > 0.0 else 0.0
 
+    pct_urb = (urb_area / covered_area) * 100.0 if covered_area > 0.0 else 0.0
+    pct_nat = (nat_area / covered_area) * 100.0 if covered_area > 0.0 else 0.0
+    cn_urb = (urb_cn_sum / urb_area) if urb_area > 0.0 else None
+    cn_nat = (nat_cn_sum / nat_area) if nat_area > 0.0 else None
+
     return {
         "enabled": True,
         "hsg": hsg_u,
@@ -269,6 +286,16 @@ def compute_weighted_cn(stats: list[dict], hsg: str = "B") -> dict:
         "retention_s_mm": round(max(0.0, s_mm), 2),
         "initial_abstraction_ia_mm": round(max(0.0, ia_mm), 2),
         "impervious_pct": round(imp_pct, 2),
+        "urban_natural_split": {
+            "available": True,
+            "area_urban_km2": round(urb_area, 4),
+            "area_natural_km2": round(nat_area, 4),
+            "pct_urban": round(pct_urb, 2),
+            "pct_natural": round(pct_nat, 2),
+            "cn_urban_amc2": round(cn_urb, 2) if cn_urb is not None else None,
+            "cn_natural_amc2": round(cn_nat, 2) if cn_nat is not None else None,
+            "is_mixed": bool(5.0 <= pct_urb <= 90.0),
+        },
     }
 
 

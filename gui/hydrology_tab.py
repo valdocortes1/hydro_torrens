@@ -613,20 +613,24 @@ class HydrologyTab(QWidget):
         }
 
     def set_ready(self, is_ready: bool) -> None:
+        from ..core.i18n import set_localized_text
+
         self._is_ready = bool(is_ready)
         self._sync_buttons()
         if self._is_ready:
-            self.lbl_prereq.setText(
+            set_localized_text(
+                self.lbl_prereq,
                 "Cuenca delimitada lista. Flujo de máximos de lluvia 24 h: "
-                "5.1 Estaciones/Thiessen → 5.2 Depuración AMS 24 h → 5.3 Isoyetas, Frecuencias e IDF."
+                "5.1 Estaciones/Thiessen → 5.2 Depuración AMS 24 h → 5.3 Isoyetas, Frecuencias e IDF.",
             )
             self.lbl_prereq.setStyleSheet(
                 "background-color: #e8f5e9; color: #1b5e20; padding: 6px; border-radius: 4px;"
             )
         else:
-            self.lbl_prereq.setText(
+            set_localized_text(
+                self.lbl_prereq,
                 "Primero completa la pestaña \"2. Delimitación de Cuenca\" — todo el flujo "
-                "de estaciones IDEAM y máximos de lluvia opera sobre la cuenca delimitada."
+                "de estaciones IDEAM y máximos de lluvia opera sobre la cuenca delimitada.",
             )
             self.lbl_prereq.setStyleSheet(
                 "background-color: #fff3cd; color: #664d03; padding: 6px; border-radius: 4px;"

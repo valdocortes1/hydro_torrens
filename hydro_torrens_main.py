@@ -132,6 +132,19 @@ class HydroTorrens:
 
         self.actions.append(self.action)
 
+        self.tutorial_action = QAction(
+            icon,
+            self.tr('HydroTorrens - Manual Interactivo (Tutorial)'),
+            self.iface.mainWindow()
+        )
+        self.tutorial_action.setStatusTip(
+            self.tr('Abre el manual interactivo paso a paso de HydroTorrens en el navegador')
+        )
+        self.tutorial_action.triggered.connect(self.open_tutorial)
+        self.iface.addPluginToMenu(self.menu_name, self.tutorial_action)
+        self.iface.addPluginToRasterMenu(self.menu_name, self.tutorial_action)
+        self.actions.append(self.tutorial_action)
+
         # Registrar el algoritmo en la Caja de Herramientas de Procesos
         self.provider = HydroTorrensProvider()
         QgsApplication.processingRegistry().addProvider(self.provider)
@@ -180,6 +193,7 @@ class HydroTorrens:
             self.dlg.tab_hydrology.export_html_report_requested.connect(self.execute_export_hydrology_html)
             self.dlg.tab_rational.run_requested.connect(self.execute_rational_processing)
             self.dlg.pick_point_requested.connect(self.activate_pour_point_tool)
+            self.dlg.pick_discharge_point_requested.connect(self.activate_discharge_point_tool)
 
             # Barra Estudio / Cuenca, insertada arriba de las pestañas sin
             # tocar main_dialog.py
@@ -187,6 +201,8 @@ class HydroTorrens:
             self.dlg.layout().insertWidget(0, self.bar)
             self.bar.basin_selected.connect(self.on_basin_selected)
             self.bar.new_basin_requested.connect(self.on_new_basin_requested)
+            self.bar.language_changed.connect(self.on_language_changed)
+            self.bar.tutorial_requested.connect(self.open_tutorial)
             self.dlg.file_output_dir.fileChanged.connect(self.on_output_dir_changed)
             self.dlg.cbo_dem.layerChanged.connect(self.on_dem_selected)
             self.dlg.set_map_context_provider(self._collect_map_context)
@@ -194,10 +210,29 @@ class HydroTorrens:
             if self.state is None:
                 self._load_state_from_project()
             self._apply_state_to_dialog()
+            self.dlg.apply_language()
+            self.bar.sync_language_button()
 
         self.dlg.show()
         self.dlg.raise_()
         self.dlg.activateWindow()
+
+    def on_language_changed(self, lang: str):
+        """Sincroniza en vivo el idioma (ES / EN) en el diálogo completo y la barra superior."""
+        if self.dlg is not None:
+            self.dlg.apply_language(lang)
+        if self.bar is not None:
+            self.bar.sync_language_button(lang)
+
+    def open_tutorial(self):
+        """Abre el manual interactivo en GitHub Pages sincronizado con el idioma y paso activos."""
+        from qgis.PyQt.QtCore import QUrl
+        from qgis.PyQt.QtGui import QDesktopServices
+        from .core.i18n import build_tutorial_url
+
+        tab_idx = self.dlg.tabs.currentIndex() if self.dlg is not None else None
+        url = build_tutorial_url(tab_index=tab_idx)
+        QDesktopServices.openUrl(QUrl(url))
 
     # -------------------------------------------------------------------
     # PERSISTENCIA: cargar / guardar / sincronizar con la interfaz
@@ -1007,6 +1042,43 @@ class HydroTorrens:
         canvas.setMapTool(self._previous_map_tool)
         self.map_tool = None
 
+    def activate_discharge_point_tool(self):
+        """Activa el clic en lienzo para ubicar el punto de descarga pluvial sobre el cauce D8."""
+        canvas = self.iface.mapCanvas()
+        self._previous_map_tool = canvas.mapTool()
+        self.map_tool = QgsMapToolEmitPoint(canvas)
+        self.map_tool.canvasClicked.connect(self.on_discharge_point_picked)
+        canvas.setMapTool(self.map_tool)
+        self.iface.messageBar().pushInfo(
+            "HydroTorrens",
+            "Haz clic en el mapa sobre el cauce natural donde descarga la red pluvial urbana.",
+        )
+
+    def on_discharge_point_picked(self, point, _button):
+        """Transforma el punto de descarga al CRS del MDE y actualiza la Pestaña 4."""
+        canvas = self.iface.mapCanvas()
+        canvas_crs = canvas.mapSettings().destinationCrs()
+        target_crs = self.state.crs() if self.state else None
+        if target_crs is None and self.dlg is not None:
+            dem = self.dlg.cbo_dem.currentLayer()
+            target_crs = dem.crs() if dem else None
+        target_crs = target_crs or canvas_crs
+
+        if canvas_crs != target_crs:
+            transform = QgsCoordinateTransform(canvas_crs, target_crs, QgsProject.instance())
+            point = transform.transform(point)
+
+        dx, dy = float(point.x()), float(point.y())
+        if self.dlg:
+            self.dlg.set_discharge_point(dx, dy)
+            self.dlg.raise_()
+            self.dlg.activateWindow()
+        self.iface.messageBar().pushInfo(
+            "HydroTorrens", f"Punto de descarga pluvial capturado: ({dx:.2f}, {dy:.2f})."
+        )
+        canvas.setMapTool(self._previous_map_tool)
+        self.map_tool = None
+
     # -------------------------------------------------------------------
     # PENDIENTES GDAL (%) SOBRE MDE ORIGINAL
     # -------------------------------------------------------------------
@@ -1690,8 +1762,55 @@ class HydroTorrens:
 
             morpho_inputs = self.dlg.get_morphometrics_inputs() if hasattr(self.dlg, "get_morphometrics_inputs") else {}
             cn_val = morpho_inputs.get("curve_number")
+            urban_cfg = morpho_inputs.get("urban_config")
 
-            # 2. Calcular los 7 grupos de parámetros morfométricos (55 parámetros + Área Umbral)
+            if urban_cfg and isinstance(urban_cfg, dict):
+                line_lyr = urban_cfg.pop("line_layer", None)
+                if urban_cfg.get("line_source") == "qgis_line":
+                    if line_lyr is None or not isinstance(line_lyr, QgsVectorLayer) or not line_lyr.isValid():
+                        raise ValueError(
+                            "Seleccionaste «Capa de línea QGIS (trazada)» en Nivel 1, pero no hay "
+                            "ninguna capa vectorial de línea válida seleccionada."
+                        )
+                    target_crs = st.crs()
+                    tx_line = (
+                        QgsCoordinateTransform(line_lyr.crs(), target_crs, QgsProject.instance())
+                        if (target_crs and line_lyr.crs().isValid() and line_lyr.crs() != target_crs)
+                        else None
+                    )
+                    polylines: list[list[tuple[float, float]]] = []
+                    feats = (
+                        list(line_lyr.selectedFeatures())
+                        if line_lyr.selectedFeatureCount() > 0
+                        else list(line_lyr.getFeatures())
+                    )
+                    for feat in feats:
+                        geom = feat.geometry()
+                        if not geom or geom.isEmpty():
+                            continue
+                        g_copy = QgsGeometry(geom)
+                        if tx_line is not None:
+                            g_copy.transform(tx_line)
+                        if g_copy.isMultipart():
+                            for part in g_copy.asMultiPolyline():
+                                if len(part) >= 2:
+                                    polylines.append([(float(p.x()), float(p.y())) for p in part])
+                        else:
+                            part = g_copy.asPolyline()
+                            if len(part) >= 2:
+                                polylines.append([(float(p.x()), float(p.y())) for p in part])
+                    if not polylines:
+                        raise ValueError(
+                            f"La capa de línea «{line_lyr.name()}» no contiene geometrías lineales válidas."
+                        )
+                    urban_cfg["line_polylines"] = polylines
+                    self.dlg.log_message(
+                        f"Red pluvial trazada desde capa «{line_lyr.name()}»: "
+                        f"{len(polylines)} tramo(s), profundidad media de batea = "
+                        f"{float(urban_cfg.get('invert_depth_m') or 1.50):.2f} m."
+                    )
+
+            # 2. Calcular los 7 grupos de parámetros morfométricos (55 parámetros + Área Umbral + Hidráulica Urbana opcional)
             engine = MorphometricsEngine(
                 basin_shp_path=watershed_shp,
                 network_shp_path=clipped_network,
@@ -1701,6 +1820,7 @@ class HydroTorrens:
                 slope_raster_path=clipped_slope,
                 flow_accum_raster_path=clipped_flow_accum,
                 curve_number=cn_val,
+                urban_config=urban_cfg,
                 log_callback=self.dlg.log_message
             )
             results = engine.compute_all()
@@ -3463,16 +3583,26 @@ class HydroTorrens:
                         snyder_cp=float(inputs.get("uh_snyder_cp", 0.62)),
                         clark_r_min=inputs.get("uh_clark_r_min"),
                         storm_duration_min=inputs.get("uh_storm_duration_min"),
+                        mixed_config=inputs.get("mixed_config"),
                     )
                     result["unit_hydrographs"] = uh_res
                     result["recommendation"] = uh_res.get("recommendation")
                     clk_src = ((uh_res.get("unit_hydrographs") or {}).get("clark_uh") or {}).get("time_area_source", "")
                     pk100 = next((r for r in uh_res["peak_rows"] if r["tr"] == 100), None)
                     if pk100:
+                        mix_note = ""
+                        mix_block = uh_res.get("mixed_composite") or {}
+                        if mix_block.get("enabled"):
+                            mpk100 = next((r for r in (mix_block.get("peak_rows") or []) if r["tr"] == 100), None)
+                            if mpk100:
+                                mix_note = (
+                                    f" | Mixto Compuesto: {mpk100['q_composite_m3s']:.2f} m³/s"
+                                    + (" (Bimodal)" if mpk100.get("is_bimodal") else "")
+                                )
                         self.dlg.log_message(
                             f"Hidrogramas Unitarios Tr=100 a | Clark ({clk_src}): {pk100['q_clark_m3s']:.2f} m³/s | "
                             f"Snyder: {pk100['q_snyder_m3s']:.2f} m³/s | SCS: {pk100['q_scs_m3s']:.2f} m³/s | "
-                            f"Vol={pk100['volume_hm3']:.3f} hm³",
+                            f"Vol={pk100['volume_hm3']:.3f} hm³{mix_note}",
                             80,
                         )
 
