@@ -155,6 +155,6 @@ Las 38 referencias científicas y normativas que sustentan cada algoritmo y ecua
 
 ## Autoría y Licencia
 
-- **Autor:** Ing. Edison Osvaldo Olaya Cortés (*Ingeniero Químico · Esp. Ingeniería Hidráulica y Ambiental · Maestría en Ingeniería de Recursos Hidráulicos, Universidad Nacional de Colombia — Sede Manizales*)
+- **Autor:** Ing. Edison Osvaldo Olaya Cortés (*Ingeniero Químico · Esp. en Ingeniería Hidráulica y Ambiental*)
 - **Contacto:** edison.olaya.ing@gmail.com
 - **Licencia:** GNU General Public License v2.0 o posterior ([LICENSE](LICENSE))

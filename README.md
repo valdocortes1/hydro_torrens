@@ -225,6 +225,6 @@ hydro_torrens/
 
 ## Author & License
 
-- **Author:** Edison Osvaldo Olaya Cortés (*Chemical Engineer · Specialist in Hydraulic & Environmental Engineering · M.Sc. Candidate in Hydraulic Resources Engineering, Universidad Nacional de Colombia — Sede Manizales*)
+- **Author:** Edison Osvaldo Olaya Cortés (*Chemical Engineer · Specialist in Hydraulic & Environmental Engineering*)
 - **Contact:** edison.olaya.ing@gmail.com
 - **License:** GNU General Public License v2.0 or later ([LICENSE](LICENSE))
