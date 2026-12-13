@@ -412,6 +412,108 @@ class TestSprint1StationsAndThiessen(unittest.TestCase):
             self.assertEqual(len(cells), 2)
             self.assertTrue(all(bool(s.entity) for s in updated))
 
+    def test_05d_deduplicates_catalog_and_preserves_full_thiessen_coverage(self):
+        """
+        Regresión: catálogo API (hp9r-jxuu) con estaciones duplicadas por código
+        no debe generar filas repetidas, suma Thiessen 200% ni cobertura parcial.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            csv_dup = tmp_path / "cne_duplicado.csv"
+            csv_dup.write_text(
+                "Codigo,Nombre,Categoria,Tecnologia,Estado,Departamento,Municipio,"
+                "Altitud,LONGITUD,LATITUD,Fecha_instalacion,Fecha_suspension,Corriente,"
+                "Area_Hidrografica,Zona_Hidrografica,Subzona_Hidrografica,Entidad\n"
+                "0035010040,CAÑO HONDO [35010040],Pluviométrica,Convencional,Suspendida,"
+                "Meta,Guamal,, -73.814095,3.925064,1968-11-15,,,Orinoco,Meta,Rio Metica,"
+                "INSTITUTO DE HIDROLOGÍA METEOROLOGÍA Y ESTUDIOS AMBIENTALES\n"
+                "35010040,CAÑO HONDO [35010040],Pluviométrica,Convencional,Activa,"
+                "Meta,Guamal,634,-73.814095,3.925064,1968-11-15,,,Orinoco,Meta,Rio Metica,"
+                "INSTITUTO DE HIDROLOGÍA METEOROLOGÍA Y ESTUDIOS AMBIENTALES\n"
+                "35010040,CAÑO HONDO [35010040],Pluviométrica,Convencional,Activa,"
+                "Meta,Guamal,634,-73.814095,3.925064,1968-11-15,,,Orinoco,Meta,Rio Metica,"
+                "INSTITUTO DE HIDROLOGÍA METEOROLOGÍA Y ESTUDIOS AMBIENTALES\n",
+                encoding="utf-8",
+            )
+
+            records, audit = StationCatalog.load(csv_dup, use_cache=False)
+            self.assertEqual(len(records), 1)
+            self.assertEqual(audit["valid_records"], 1)
+            self.assertEqual(audit["duplicate_codes_removed"], 2)
+            self.assertEqual(records[0].code, "35010040")
+            self.assertTrue(records[0].is_active)
+            self.assertAlmostEqual(records[0].altitude_m, 634.0, places=3)
+
+            # Verificar compute_thiessen_polygons con código duplicado -> 100% cuenca
+            src = osr.SpatialReference()
+            src.ImportFromEPSG(4326)
+            src.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+            dst = osr.SpatialReference()
+            dst.ImportFromEPSG(9377)
+            dst.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+            tx = osr.CoordinateTransformation(src, dst)
+            cx, cy, _ = tx.TransformPoint(-73.814095, 3.925064)
+
+            shp = _create_square_basin_shp(
+                tmp_path / "cuenca_aqua7_test.shp",
+                xmin=cx - 2_500.0,
+                ymin=cy - 2_500.0,
+                size_m=5_000.0,
+                epsg=9377,
+            )
+            basin_geom, _, basin_area_km2, _ = StationSpatialSelector.read_basin_geometry(shp)
+            self.assertAlmostEqual(basin_area_km2, 25.0, places=4)
+
+            w_dup, a_dup, c_dup = StationSpatialSelector.compute_thiessen_polygons(
+                [("35010040", cx, cy), ("35010040", cx, cy)],
+                basin_geom,
+            )
+            self.assertEqual(len(w_dup), 1)
+            self.assertAlmostEqual(w_dup["35010040"], 1.0, places=9)
+            self.assertAlmostEqual(a_dup["35010040"], 25.0, places=4)
+            self.assertAlmostEqual(
+                c_dup["35010040"].GetArea() / 1_000_000.0, 25.0, places=4
+            )
+
+            # Verificar dos estaciones DISTINTAS colocalizadas -> cobertura 100% combinada
+            w_col, a_col, c_col = StationSpatialSelector.compute_thiessen_polygons(
+                [("ST_A", cx, cy), ("ST_B", cx, cy)],
+                basin_geom,
+            )
+            self.assertEqual(len(w_col), 2)
+            self.assertAlmostEqual(sum(w_col.values()), 1.0, places=6)
+            self.assertAlmostEqual(sum(a_col.values()), 25.0, places=4)
+            total_geom_area_km2 = sum(g.GetArea() for g in c_col.values()) / 1_000_000.0
+            self.assertAlmostEqual(total_geom_area_km2, 25.0, places=4)
+
+            # Flujo completo select_influence_stations con CSV duplicado
+            res = StationSpatialSelector.select_influence_stations(
+                basin_shp_path=shp,
+                catalog_path=csv_dup,
+                categories=PRECIPITATION_CATEGORIES,
+                states=("Activa",),
+                buffer_km=15.0,
+                only_thiessen_positive=True,
+            )
+            self.assertEqual(len(res["stations"]), 1)
+            self.assertAlmostEqual(
+                sum(s.thiessen_weight_pct for s in res["stations"]), 100.0, places=4
+            )
+            self.assertAlmostEqual(
+                res["cells_ogr"]["35010040"].GetArea() / 1_000_000.0, 25.0, places=4
+            )
+
+            # Recompute sobre lista legada con duplicado también sanea automáticamente
+            st_one = res["stations"][0]
+            updated, cells_rec, _ = StationSpatialSelector.recompute_weights_for_subset(
+                shp, [st_one, st_one], {"35010040"}
+            )
+            self.assertEqual(len(updated), 1)
+            self.assertAlmostEqual(updated[0].thiessen_weight_pct, 100.0, places=4)
+            self.assertAlmostEqual(
+                cells_rec["35010040"].GetArea() / 1_000_000.0, 25.0, places=4
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

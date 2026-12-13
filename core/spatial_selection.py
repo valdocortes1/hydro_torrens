@@ -292,27 +292,49 @@ class StationSpatialSelector:
         if not points_xy:
             return {}, {}, {}
 
-        basin_area_m2 = float(basin_geom.GetArea())
+        # Deduplicar por código de estación antes de construir Voronoi:
+        # evita que un mismo código duplicado (p. ej. catálogo externo con filas
+        # repetidas) parta su propia celda y sobrescriba cells[code] dejando
+        # media cuenca sin cobertura y sumas > 100 %.
+        unique_pts: list[tuple[str, float, float]] = []
+        seen_codes: set[str] = set()
+        for code, x, y in points_xy:
+            code_key = str(code).strip()
+            if not code_key or code_key in seen_codes:
+                continue
+            seen_codes.add(code_key)
+            unique_pts.append((code_key, float(x), float(y)))
+
+        if not unique_pts:
+            return {}, {}, {}
+
+        work_basin = basin_geom.Clone()
+        work_basin.FlattenTo2D()
+        if not work_basin.IsValid():
+            work_basin = work_basin.Buffer(0)
+
+        basin_area_m2 = float(work_basin.GetArea())
         if basin_area_m2 <= 0.0:
             raise ValueError("La geometría de la cuenca tiene área cero.")
 
-        # Caso especial: 1 sola estación domina el 100 % de la cuenca
-        if len(points_xy) == 1:
-            code = points_xy[0][0]
-            cell = basin_geom.Clone()
+        # Caso especial: 1 sola estación única domina el 100 % de la cuenca
+        if len(unique_pts) == 1:
+            code = unique_pts[0][0]
             return (
                 {code: 1.0},
                 {code: basin_area_m2 / 1_000_000.0},
-                {code: cell},
+                {code: work_basin},
             )
 
-        # Deduplicar coordenadas idénticas (perturbación sub-milimétrica si coinciden)
+        # Deduplicar coordenadas idénticas entre estaciones DISTINTAS (perturbación
+        # sub-milimétrica para que Voronoi no degenere cuando dos estaciones con
+        # códigos diferentes comparten torre/coordenadas)
         codes: list[str] = []
         coords_list: list[list[float]] = []
         seen_xy: set[tuple[float, float]] = set()
-        for idx, (code, x, y) in enumerate(points_xy):
-            key = (round(float(x), 3), round(float(y), 3))
-            px, py = float(x), float(y)
+        for idx, (code, x, y) in enumerate(unique_pts):
+            key = (round(x, 3), round(y, 3))
+            px, py = x, y
             if key in seen_xy:
                 px += 1e-3 * (idx + 1)
                 py += 1e-3 * (idx + 1)
@@ -324,7 +346,7 @@ class StationSpatialSelector:
 
         # Bounding box combinado (cuenca U estaciones) expandido 4x para evitar
         # regiones infinitas incluso con estaciones lejanas fuera de la cuenca.
-        b_minx, b_maxx, b_miny, b_maxy = basin_geom.GetEnvelope()
+        b_minx, b_maxx, b_miny, b_maxy = work_basin.GetEnvelope()
         minx = min(b_minx, float(np.min(pts[:, 0])))
         maxx = max(b_maxx, float(np.max(pts[:, 0])))
         miny = min(b_miny, float(np.min(pts[:, 1])))
@@ -365,7 +387,7 @@ class StationSpatialSelector:
                 for v_idx in vertex_indices
             ]
             vor_poly = _build_ogr_polygon(ring_coords)
-            clipped = _extract_polygonal_geometry(vor_poly.Intersection(basin_geom))
+            clipped = _extract_polygonal_geometry(vor_poly.Intersection(work_basin))
             if clipped is None or clipped.IsEmpty():
                 areas_m2[code] = 0.0
                 continue
@@ -429,10 +451,17 @@ class StationSpatialSelector:
         )
 
         records, audit = StationCatalog.load(catalog_path)
-        if audit["invalid_geo_count"] > 0:
+        if audit["invalid_geo_count"] > 0 or audit.get("duplicate_codes_removed", 0) > 0:
+            dup_removed = int(audit.get("duplicate_codes_removed", 0))
+            dup_msg = (
+                f", {dup_removed} registros duplicados consolidados"
+                if dup_removed > 0
+                else ""
+            )
             log(
                 f"Catálogo CNE_IDEAM: {audit['valid_records']} estaciones válidas "
-                f"({audit['invalid_geo_count']} descartadas por coordenada fuera de Colombia)."
+                f"({audit['invalid_geo_count']} descartadas por coordenada fuera de Colombia"
+                f"{dup_msg})."
             )
 
         filtered = StationCatalog.filter_records(
@@ -479,6 +508,16 @@ class StationSpatialSelector:
                 f"(distancia máxima {candidates[-1][4]:.1f} km)."
             )
             log(f"Aviso: {warnings[-1]}")
+
+        # Garantizar códigos únicos en candidatos (blindaje ante catálogos externos)
+        unique_candidates: list[tuple[StationRecord, float, float, bool, float]] = []
+        seen_cand_codes: set[str] = set()
+        for item in candidates:
+            if item[0].code in seen_cand_codes:
+                continue
+            seen_cand_codes.add(item[0].code)
+            unique_candidates.append(item)
+        candidates = unique_candidates
 
         internal_count = sum(1 for item in candidates if item[3])
         if internal_count == 0 and not used_fallback:
@@ -615,15 +654,23 @@ class StationSpatialSelector:
         manualmente estaciones en la tabla interactiva.
         """
         basin_geom, crs_wkt, _, _ = cls.read_basin_geometry(basin_shp_path)
+        dedup_stations: list[SelectedStation] = []
+        seen_st_codes: set[str] = set()
+        for st in stations:
+            if st.code in seen_st_codes:
+                continue
+            seen_st_codes.add(st.code)
+            dedup_stations.append(st)
+
         active_pts = [
             (st.code, st.x_m, st.y_m)
-            for st in stations
+            for st in dedup_stations
             if st.code in included_codes
         ]
         weights, areas_km2, cells_ogr = cls.compute_thiessen_polygons(active_pts, basin_geom)
 
         updated: list[SelectedStation] = []
-        for st in stations:
+        for st in dedup_stations:
             is_inc = st.code in included_codes
             w = weights.get(st.code, 0.0) if is_inc else 0.0
             a_km2 = areas_km2.get(st.code, 0.0) if is_inc else 0.0

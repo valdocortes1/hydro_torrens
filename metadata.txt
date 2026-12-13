@@ -14,7 +14,7 @@ about=HydroTorrens is a native PyQGIS 4 (Qt6) plugin that automates end-to-end s
     6. Design Floods and Synthetic Unit Hydrographs (Colombia regulatory criteria in Steps 5-6): Rational, Burkli-Ziegler (SI), and Alternating Blocks + SCS-CN synthetic unit hydrographs (adaptive-PRF SCS, Snyder, and DEM-derived time-area Clark IUH) with HEC-RAS/Iber CSV export.
     All modules export self-contained HTML5 technical reports with embedded high-DPI QgsPrintLayout maps (3 selectable styles: Consultancy, Academic Q1, Normative IGAC/ANLA) and optional standalone 400 DPI PNG/PDF plates.
     Geographic scope: Steps 1, 2, 4, Step 3 (Hybrid 10 m + OSM / custom vector), and Step 6 hydrograph synthesis work globally on any projected DEM; Steps 5 and 6 regulatory/hydrometeorological presets (IDEAM catalog, DHIME, INVIAS R1-R4, RAS) are specifically tailored to Colombia.
-version=1.1.0
+version=1.1.1
 
 author=Edison Osvaldo Olaya Cortes
 email=edison.olaya.ing@gmail.com
@@ -31,7 +31,11 @@ license=GPL-2.0-or-later
 experimental=False
 deprecated=False
 
-changelog=1.1.0 - Urban/Mixed Hydraulics, Dual-Scale S-A, Full ES/EN i18n, and Interactive Manual:
+changelog=1.1.1 - Station Catalog Deduplication and Full-Coverage Thiessen Hardening:
+    - Fixed duplicate station rows when syncing the live IDEAM CNE catalog from Datos Abiertos Colombia (hp9r-jxuu): StationCatalog.load() now deduplicates stations by normalized code (preferring Activa, IDEAM entity, and highest metadata completeness), records duplicate_codes_removed in audit metadata, refreshes live badge counts for legacy caches, and enforces deterministic SODA v2 pagination ($order=:id).
+    - Hardened StationSpatialSelector.compute_thiessen_polygons(), select_influence_stations(), and recompute_weights_for_subset() to deduplicate station codes before Voronoi tessellation and validate watershed geometry (Buffer(0)), preventing split half-basin polygons and >100 percent Thiessen weight sums while preserving 100 percent watershed coverage for both single-station mode and co-located distinct stations.
+    - Hardened single-station mode checks in hydro_torrens_main.py and added unit regression tests covering duplicate station codes and full Thiessen coverage.
+    1.1.0 - Urban/Mixed Hydraulics, Dual-Scale S-A, Full ES/EN i18n, and Interactive Manual:
     - Urban Stormwater Hydraulics (Step 4, preserving Natural D8 as default with zero regression): Level 1 quick Manning + FHWA HEC-22 manhole losses (circular, box-culvert, trapezoidal, or digitized QGIS line layer with user-defined average invert depth Z_invert = Z_DEM - depth) and Level 2 branched networks from Excel (.xlsx), CSV (.csv), or EPA SWMM (.inp, SI/US units) with critical hydraulic path (max Tc) and RAS Art. 142 velocity alerts.
     - Combined / Mixed Basins: map-click outfall picker splitting the D8 main channel (Kirpich <= 1.5 km, Temez > 1.5 km, or open-channel Manning), automatic Step 3 urban/natural CN split, and Step 6 Mixed Composite Hydrograph Q_total(t) = Q_natural(t) + Q_urban(t - dt_channel) with bimodal peak detection and HEC-RAS/Iber CSV export.
     - Fine-DEM Morphometry Upgrades: dual-scale Slope-Area (S-A) analysis on fine DEMs (<= 5 m) distinguishing hillslope-rill and fluvial peaks alongside the Dd(Au) elbow, plus a 2-panel spatial isodistance map paired with smooth area-conserving hydrological width function W(x) = dA/dx.

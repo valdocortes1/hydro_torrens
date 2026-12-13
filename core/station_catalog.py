@@ -378,16 +378,19 @@ class StationCatalog:
             except Exception:
                 meta = {}
 
-        if not meta:
+        if not meta or (is_live and "duplicate_codes_removed" not in meta):
             try:
                 _, audit = cls.load(active_path)
                 meta = {
+                    **meta,
                     "valid_records": audit.get("valid_records", 0),
                     "ideam_count": audit.get("ideam_count", 0),
                     "third_party_count": audit.get("third_party_count", 0),
+                    "duplicate_codes_removed": audit.get("duplicate_codes_removed", 0),
                 }
             except Exception:
-                meta = {}
+                if not meta:
+                    meta = {}
 
         updated_date = ""
         if meta.get("rows_updated_iso"):
@@ -476,7 +479,7 @@ class StationCatalog:
         while True:
             resp = requests.get(
                 CNE_SODA_V2_URL,
-                params={"$limit": page_size, "$offset": offset},
+                params={"$limit": page_size, "$offset": offset, "$order": ":id"},
                 headers={**headers, "Accept": "application/json"},
                 timeout=timeout_s,
             )
@@ -576,6 +579,7 @@ class StationCatalog:
             "total_rows": audit["total_rows"],
             "valid_records": audit["valid_records"],
             "invalid_geo_count": audit["invalid_geo_count"],
+            "duplicate_codes_removed": audit.get("duplicate_codes_removed", 0),
             "ideam_count": audit["ideam_count"],
             "third_party_count": audit["third_party_count"],
             "size_kb": round(len(gz_bytes) / 1024.0, 1),
@@ -590,11 +594,16 @@ class StationCatalog:
             except OSError:
                 pass
 
+        dup_note = (
+            f", {audit['duplicate_codes_removed']} duplicados consolidados"
+            if audit.get("duplicate_codes_removed", 0) > 0
+            else ""
+        )
         log(
             f"Catálogo CNE actualizado desde datos.gov.co ({CNE_DATASET_ID}): "
             f"{audit['valid_records']} estaciones válidas "
-            f"({audit['ideam_count']} IDEAM + {audit['third_party_count']} convenios/privadas, "
-            f"{meta['size_kb']:.1f} KB)."
+            f"({audit['ideam_count']} IDEAM + {audit['third_party_count']} convenios/privadas"
+            f"{dup_note}, {meta['size_kb']:.1f} KB)."
         )
         return meta
 
@@ -678,14 +687,27 @@ class StationCatalog:
                     return row_vals[idx]
             return ""
 
+        def _record_priority(rec: StationRecord) -> tuple[int, int, int, str]:
+            state_key = normalize_ascii_upper(rec.state)
+            state_rank = (
+                3 if state_key == "ACTIVA"
+                else (2 if "MANTENIMIENTO" in state_key else 1)
+            )
+            completeness = (
+                (1 if rec.altitude_m is not None else 0)
+                + (1 if rec.install_date else 0)
+                + (1 if rec.name else 0)
+                + (1 if rec.department else 0)
+                + (1 if rec.hydro_subzone else 0)
+                + (1 if rec.stream else 0)
+            )
+            return (state_rank, 1 if rec.is_ideam else 0, completeness, rec.install_date or "")
+
         lon_min, lat_min, lon_max, lat_max = COLOMBIA_BBOX_WGS84
         records: list[StationRecord] = []
+        code_to_idx: dict[str, int] = {}
+        duplicate_codes_removed = 0
         invalid_geo: list[dict] = []
-        state_counter: Counter[str] = Counter()
-        category_counter: Counter[str] = Counter()
-        automatic_count = 0
-        ideam_count = 0
-        third_party_count = 0
 
         for row_num, row_vals in enumerate(data_rows, start=2):
             code = normalize_station_code(cell(row_vals, "CODIGO"))
@@ -746,12 +768,26 @@ class StationCatalog:
                 entity=entity,
                 is_ideam=ent_is_ideam,
             )
-            records.append(rec)
-            state_counter[state] += 1
-            category_counter[category] += 1
-            if is_automatic:
+            existing_idx = code_to_idx.get(code)
+            if existing_idx is not None:
+                duplicate_codes_removed += 1
+                if _record_priority(rec) > _record_priority(records[existing_idx]):
+                    records[existing_idx] = rec
+            else:
+                code_to_idx[code] = len(records)
+                records.append(rec)
+
+        state_counter: Counter[str] = Counter()
+        category_counter: Counter[str] = Counter()
+        automatic_count = 0
+        ideam_count = 0
+        third_party_count = 0
+        for rec in records:
+            state_counter[rec.state] += 1
+            category_counter[rec.category] += 1
+            if rec.is_automatic:
                 automatic_count += 1
-            if ent_is_ideam:
+            if rec.is_ideam:
                 ideam_count += 1
             else:
                 third_party_count += 1
@@ -762,6 +798,7 @@ class StationCatalog:
             "valid_records": len(records),
             "invalid_geo_count": len(invalid_geo),
             "invalid_geo_samples": invalid_geo[:10],
+            "duplicate_codes_removed": duplicate_codes_removed,
             "by_state": dict(state_counter),
             "by_category": dict(category_counter),
             "automatic_count": automatic_count,

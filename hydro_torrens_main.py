@@ -2417,7 +2417,8 @@ class HydroTorrens:
             stations_gpkg = StationSpatialSelector.export_stations_gpkg(
                 updated_stations, crs_wkt, stations_gpkg
             )
-            if len(included_codes) >= 2:
+            inc_count = sum(1 for s in updated_stations if s.included)
+            if inc_count >= 2:
                 thiessen_gpkg = StationSpatialSelector.export_thiessen_gpkg(
                     updated_stations, cells_ogr, crs_wkt, thiessen_gpkg
                 )
@@ -2506,7 +2507,10 @@ class HydroTorrens:
         excluded_codes = sorted(c for c in prev_included_norm if c not in matched_norm)
         reactivated_codes = sorted(c for c in matched_norm if c not in prev_included_norm)
 
-        if matched_norm == prev_included_norm:
+        has_duplicate_rows = len(stations_raw) != len(
+            {normalize_station_code(s.get("code", "")) for s in stations_raw}
+        )
+        if matched_norm == prev_included_norm and not has_duplicate_rows:
             return {
                 "adjusted": False,
                 "active_codes": matched_codes,
@@ -2530,7 +2534,7 @@ class HydroTorrens:
         stations_gpkg = StationSpatialSelector.export_stations_gpkg(
             updated_stations, crs_wkt, stations_gpkg
         )
-        if len(matched_codes) >= 2:
+        if sum(1 for s in updated_stations if s.included) >= 2:
             thiessen_gpkg = StationSpatialSelector.export_thiessen_gpkg(
                 updated_stations, cells_ogr, crs_wkt, thiessen_gpkg
             )
@@ -2830,7 +2834,7 @@ class HydroTorrens:
                     stations_final_gpkg = StationSpatialSelector.export_stations_gpkg(
                         final_active_stations, crs_wkt, stations_final_gpkg
                     )
-                    if len(surviving_codes) >= 2:
+                    if len(final_active_stations) >= 2:
                         thiessen_final_gpkg = StationSpatialSelector.export_thiessen_gpkg(
                             updated_stations, cells_ogr, crs_wkt, thiessen_final_gpkg
                         )
