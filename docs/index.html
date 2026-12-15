@@ -82,6 +82,10 @@
             <span data-lang="es">Comenzar recorrido paso a paso</span>
             <span data-lang="en" hidden>Start step-by-step walkthrough</span>
           </a>
+          <a class="btn btn-ghost-light" href="#guide-regimes">
+            <span data-lang="es">Guía según tipo de cuenca</span>
+            <span data-lang="en" hidden>Basin-regime parameter guide</span>
+          </a>
           <a class="btn btn-ghost-light" href="#step-7">
             <span data-lang="es">Ir a Calibración (Paso 7)</span>
             <span data-lang="en" hidden>Jump to Calibration (Step 7)</span>
@@ -137,6 +141,7 @@
       <ul class="toc-list">
         <li><a class="toc-link is-active" href="#pipeline"><span class="toc-num">00</span><span data-lang="es">Arquitectura, Sesión y DAG</span><span data-lang="en" hidden>Architecture, Session &amp; DAG</span></a></li>
         <li><a class="toc-link" href="#step-0"><span class="toc-num">PR</span><span data-lang="es">Requisitos y CRS métrico</span><span data-lang="en" hidden>Prerequisites &amp; metric CRS</span></a></li>
+        <li><a class="toc-link" href="#guide-regimes"><span class="toc-num">TP</span><span data-lang="es">Guía por tipo de cuenca</span><span data-lang="en" hidden>Basin-regime guide</span></a></li>
         <li><a class="toc-link" href="#step-1"><span class="toc-num">01</span><span data-lang="es">Red Hídrica y Relieve</span><span data-lang="en" hidden>Drainage Network &amp; Relief</span></a></li>
         <li><a class="toc-link" href="#step-2"><span class="toc-num">02</span><span data-lang="es">Delimitación de Cuenca</span><span data-lang="en" hidden>Watershed Delineation</span></a></li>
         <li><a class="toc-link" href="#step-3"><span class="toc-num">03</span><span data-lang="es">Cobertura, CN y Rugosidad 2D</span><span data-lang="en" hidden>Cover, CN &amp; 2D Roughness</span></a></li>
@@ -315,6 +320,270 @@
       </section>
 
       <!-- ================================================================
+           BASIN-REGIME PARAMETER & APPLICATION GUIDE
+           ================================================================ -->
+      <section class="step-section" id="guide-regimes">
+        <div class="step-header">
+          <div class="step-title-group">
+            <span class="step-badge">TP</span>
+            <div>
+              <h2>
+                <span data-lang="es">Guía de Parámetros Recomendados según tu Tipo de Cuenca</span>
+                <span data-lang="en" hidden>Recommended Parameter Guide by Watershed Regime</span>
+              </h2>
+              <p class="step-subtitle" data-lang="es">Cómo adaptar HydroTorrens más allá del caso Río Yucao: cuencas de alta pendiente, pendiente media, planas y urbanas/mixtas, con sustento bibliográfico.</p>
+              <p class="step-subtitle" data-lang="en" hidden>How to adapt HydroTorrens beyond the Yucao River example: steep mountain, moderate foothill, flat floodplain, and urban/mixed basins with peer-reviewed citations.</p>
+            </div>
+          </div>
+          <span class="pill pill-info">
+            <span data-lang="es">Referencia rápida de ingeniería</span>
+            <span data-lang="en" hidden>Quick engineering reference</span>
+          </span>
+        </div>
+
+        <p class="prose" data-lang="es">
+          El caso demostrativo del <strong>Río Yucao</strong> representa una <strong>macrocuenca de llanura/altillanura</strong> (<code>2306.59 km²</code>, <code>S_TS = 0.042 %</code>), pero la configuración óptima de parámetros cambia sustancialmente si estudias una quebrada andina torrencial, una cuenca colinada de piedemonte o una microcuenca urbana. Selecciona el perfil más cercano a tu zona de estudio para ver qué parámetros elegir en cada paso y qué entregables te aporta el plugin:
+        </p>
+        <p class="prose" data-lang="en" hidden>
+          The <strong>Yucao River</strong> walkthrough illustrates a <strong>flat/savanna macro-watershed</strong> (<code>2306.59 km²</code>, <code>S_TS = 0.042%</code>), yet optimal parameterization changes substantially for steep mountain torrents, rolling foothill basins, or urban stormwater catchments. Select the regime closest to your study area to review recommended parameters and deliverables across Steps 1–7:
+        </p>
+
+        <div data-switcher>
+          <div class="switcher-bar" role="tablist" aria-label="Selector de tipología de cuenca">
+            <button type="button" class="switch-btn is-active" role="tab" aria-selected="true" data-target="reg-steep">
+              <span data-lang="es">Alta pendiente (Montaña / Torrencial)</span>
+              <span data-lang="en" hidden>Steep (Mountain / Torrential)</span>
+            </button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="reg-mid">
+              <span data-lang="es">Pendiente media (Piedemonte / Colinada)</span>
+              <span data-lang="en" hidden>Moderate (Foothill / Rolling)</span>
+            </button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="reg-flat">
+              <span data-lang="es">Plana / Altillanura (Tipo Yucao)</span>
+              <span data-lang="en" hidden>Flat / Alluvial Plain (Yucao-like)</span>
+            </button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="reg-urban">
+              <span data-lang="es">Urbana o Mixta (Drenaje pluvial)</span>
+              <span data-lang="en" hidden>Urban or Mixed (Stormwater)</span>
+            </button>
+          </div>
+
+          <div class="switch-panel" id="reg-steep">
+            <div class="regime-grid">
+              <div class="regime-card">
+                <h4 data-lang="es">Firma física y parámetros clave (Pasos 1–5)</h4>
+                <h4 data-lang="en" hidden>Physical signature &amp; key parameters (Steps 1–5)</h4>
+                <ul data-lang="es">
+                  <li><strong>Topografía y MDE:</strong> pendiente media <code>S_m &gt; 15 %</code>, cauce <code>S_TS &gt; 3 %</code>, <code>A &lt; 50 km²</code>. Usa MDE de <code>1–12.5 m</code> (LiDAR / ALOS PALSAR); el quiebre S–A suele aparecer entre <code>0.05–0.5 km²</code> (Montgomery &amp; Foufoula-Georgiou, 1993).</li>
+                  <li><strong>Suelos y Rugosidad:</strong> revisa HSG según litología y profundidad radicular (frecuentemente <code>HSG C</code> en coluvios/suelos someros o <code>HSG B</code> en cenizas volcánicas andinas; USDA-NRCS, 2009). En cauces con cantos rodados adopta <code>Manning n = 0.045–0.070</code> (Chow, 1959; Arcement &amp; Schneider, 1989).</li>
+                  <li><strong>Tc y Lluvia:</strong> predominan respuestas rápidas (<code>Tc &lt; 120 min</code>); convergen <em>Kirpich</em> (1940), <em>Giandotti</em> (1934), <em>Témez</em> (1978) y <em>SCS Lag</em>. Con <code>A &lt; 25 km²</code> el <code>FRA ≈ 1.00</code> (WMO, 2008) y mandan las intensidades sub-horarias (<code>15–60 min</code>).</li>
+                </ul>
+                <ul data-lang="en" hidden>
+                  <li><strong>Topography &amp; DEM:</strong> mean slope <code>S_m &gt; 15%</code>, channel <code>S_TS &gt; 3%</code>, <code>A &lt; 50 km²</code>. Use <code>1–12.5 m</code> DEM (LiDAR / ALOS PALSAR); the S–A rollover typically falls in <code>0.05–0.5 km²</code> (Montgomery &amp; Foufoula-Georgiou, 1993).</li>
+                  <li><strong>Soils &amp; Roughness:</strong> select HSG from soil depth/lithology (often <code>HSG C</code> in shallow colluvium or <code>HSG B</code> in deep volcanic ash; USDA-NRCS, 2009). For cobble/boulder mountain streams use <code>Manning n = 0.045–0.070</code> (Chow, 1959; Arcement &amp; Schneider, 1989).</li>
+                  <li><strong>Tc &amp; Rainfall:</strong> flashy response (<code>Tc &lt; 120 min</code>); <em>Kirpich</em> (1940), <em>Giandotti</em> (1934), <em>Témez</em> (1978), and <em>SCS Lag</em> cluster well. For <code>A &lt; 25 km²</code>, <code>ARF ≈ 1.00</code> (WMO, 2008) and sub-hourly intensities (<code>15–60 min</code>) control peaks.</li>
+                </ul>
+              </div>
+              <div class="regime-card">
+                <h4 data-lang="es">Modelación de crecidas y uso en tu estudio (Pasos 6–7)</h4>
+                <h4 data-lang="en" hidden>Flood modeling &amp; study applications (Steps 6–7)</h4>
+                <ul data-lang="es">
+                  <li><strong>Hidrograma Unitario:</strong> adopta <strong>SCS PRF = 484–600</strong> (montaña escarpada con poca laminación; USDA-NRCS NEH-630 Cap. 16, 2007) y <strong>Clark ρ = R/(Tc+R) = 0.25–0.40</strong> (Sabol, 1988; USACE, 2024). Si <code>A ≤ 2.5 km²</code> el Método Racional es referencia directa (INVIAS, 2009).</li>
+                  <li><strong>Cautela crítica:</strong> vigila el índice hipsométrico (<code>HI &gt; 0.55</code>) y la forma compacta (<code>Kc &lt; 1.35</code>) como alerta de <strong>avenidas torrenciales</strong> (Strahler, 1952); evalúa condición <code>AMC-III</code> en temporada invernal.</li>
+                  <li><strong>¿Para qué te sirve?</strong> Obras de drenaje vial (alcantarillas, box-culverts, pontones INVIAS), estudios de amenaza por avenida torrencial, bocatomas y entrega de hidrogramas + <code>rugosidad_manning.shp</code> a <strong>Iber / HEC-RAS 2D</strong>.</li>
+                </ul>
+                <ul data-lang="en" hidden>
+                  <li><strong>Unit Hydrograph:</strong> use <strong>SCS PRF = 484–600</strong> (steep rock/mountain terrain with minimal valley storage; USDA-NRCS NEH-630 Ch. 16, 2007) and <strong>Clark ρ = R/(Tc+R) = 0.25–0.40</strong> (Sabol, 1988; USACE, 2024). Below <code>2.5 km²</code>, the Rational Method is directly applicable (INVIAS, 2009).</li>
+                  <li><strong>Key caution:</strong> high hypsometric integral (<code>HI &gt; 0.55</code>) and compact shape (<code>Kc &lt; 1.35</code>) signal <strong>flash-flood / debris-flow potential</strong> (Strahler, 1952); run an <code>AMC-III</code> wet-season sensitivity check.</li>
+                  <li><strong>What it delivers for your study:</strong> highway culverts and bridges (INVIAS), flash-flood hazard mapping, water intakes, and direct hydrograph + <code>rugosidad_manning.shp</code> export to <strong>Iber / HEC-RAS 2D</strong>.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="reg-mid" hidden>
+            <div class="regime-grid">
+              <div class="regime-card">
+                <h4 data-lang="es">Firma física y parámetros clave (Pasos 1–5)</h4>
+                <h4 data-lang="en" hidden>Physical signature &amp; key parameters (Steps 1–5)</h4>
+                <ul data-lang="es">
+                  <li><strong>Topografía y MDE:</strong> pendiente media <code>S_m = 5–15 %</code>, cauce <code>S_TS = 0.5–3 %</code>, <code>A = 10–500 km²</code>. Un MDE de <code>10–30 m</code> (ALOS / Copernicus GLO-30) resuelve adecuadamente el relieve con umbral S–A típico entre <code>0.2–2.0 km²</code> (Tarboton et al., 1991).</li>
+                  <li><strong>Suelos y Coberturas:</strong> suele coexistir bosque en cabecera, pastos en laderas medias y área agrícola/urbana en el valle; verifica la heterogeneidad espacial del <code>CN</code> (sesgo de Jensen; Grove et al., 1998). Manning 2D típico en cauces de grava: <code>0.035–0.050</code> (Chow, 1959).</li>
+                  <li><strong>Tc y Lluvia:</strong> usa la pendiente compensada <em>Taylor-Schwarz</em> <code>S_TS</code> (1952) para no sesgar <code>Tc</code> por cascadas en cabecera. Si hay fuerte gradiente altitudinal (&gt; 800 m), prioriza ≥ 3 estaciones en diferentes pisos térmicos y aplica <code>FRA = 0.94–0.99</code> (Leclerc &amp; Schaake, 1972).</li>
+                </ul>
+                <ul data-lang="en" hidden>
+                  <li><strong>Topography &amp; DEM:</strong> mean slope <code>S_m = 5–15%</code>, channel <code>S_TS = 0.5–3%</code>, <code>A = 10–500 km²</code>. A <code>10–30 m</code> DEM (ALOS / Copernicus GLO-30) resolves drainage accurately with typical S–A threshold <code>0.2–2.0 km²</code> (Tarboton et al., 1991).</li>
+                  <li><strong>Soils &amp; Land Cover:</strong> upland forest often transitions into mid-slope pasture and valley agriculture/towns; inspect spatial <code>CN</code> contrast (Jensen bias; Grove et al., 1998). Typical gravel-bed channel Manning <code>n = 0.035–0.050</code> (Chow, 1959).</li>
+                  <li><strong>Tc &amp; Rainfall:</strong> rely on <em>Taylor-Schwarz</em> compensated slope <code>S_TS</code> (1952) so steep headwaters do not distort <code>Tc</code>. Under strong relief (&gt; 800 m), use ≥ 3 gauges across elevation bands and apply <code>ARF = 0.94–0.99</code> (Leclerc &amp; Schaake, 1972).</li>
+                </ul>
+              </div>
+              <div class="regime-card">
+                <h4 data-lang="es">Modelación de crecidas y uso en tu estudio (Pasos 6–7)</h4>
+                <h4 data-lang="en" hidden>Flood modeling &amp; study applications (Steps 6–7)</h4>
+                <ul data-lang="es">
+                  <li><strong>Hidrograma Unitario:</strong> <strong>SCS PRF = 380–484</strong> (484 estándar rural; ~400 en cuencas boscosas; USDA-NRCS, 2007) y <strong>Clark ρ = 0.40–0.55</strong>, aprovechando la curva tiempo–área real extraída del MDE.</li>
+                  <li><strong>Subdivisión DAG:</strong> es el régimen donde el <strong>Modo Semi-distribuido (3–6 subcuencas)</strong> aporta mayor valor físico cuando existe contraste <code>ΔCN &gt; 10</code> entre parte alta y baja o confluencia de tributarios asincrónicos (diagnóstico ≥ 6/12).</li>
+                  <li><strong>¿Para qué te sirve?</strong> POMCA, estudios hidrológicos para licenciamiento ANLA/CAR, puentes de carreteras primarias, pequeñas centrales hidroeléctricas (PCH) y exportación directa a <strong>HEC-HMS (<code>.basin</code>)</strong>.</li>
+                </ul>
+                <ul data-lang="en" hidden>
+                  <li><strong>Unit Hydrograph:</strong> <strong>SCS PRF = 380–484</strong> (484 standard rural; ~400 forested catchments; USDA-NRCS, 2007) and <strong>Clark ρ = 0.40–0.55</strong>, leveraging the real DEM-derived time–area histogram.</li>
+                  <li><strong>DAG Subdivision:</strong> this is the prime regime where <strong>Semi-Distributed Mode (3–6 subbasins)</strong> adds physical accuracy whenever upland/lowland <code>ΔCN &gt; 10</code> or asynchronous tributaries converge (diagnostic ≥ 6/12).</li>
+                  <li><strong>What it delivers for your study:</strong> watershed management plans (POMCA), environmental licensing, highway bridges, small hydropower studies, and direct <strong>HEC-HMS (<code>.basin</code>)</strong> export.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="reg-flat" hidden>
+            <div class="regime-grid">
+              <div class="regime-card">
+                <h4 data-lang="es">Firma física y parámetros clave (Pasos 1–5)</h4>
+                <h4 data-lang="en" hidden>Physical signature &amp; key parameters (Steps 1–5)</h4>
+                <ul data-lang="es">
+                  <li><strong>Topografía y MDE:</strong> pendiente media <code>S_m &lt; 5 %</code>, cauce <code>S_TS &lt; 0.5 %</code>, <code>A &gt; 100 km²</code> (p. ej. Río Yucao, Orinoquía, Magdalena bajo). Vigila el % de relleno en Fill Sinks (ideal <code>&lt; 10 %</code>; Wang &amp; Liu, 2006) y verifica la red contra cartografía oficial o imagen satelital.</li>
+                  <li><strong>Suelos y Rugosidad:</strong> evalúa drenaje interno y nivel freático (oxisoles profundos → <code>HSG B</code>; arcillas mal drenadas/esteros → <code>HSG D</code>; USDA-NRCS, 2009). Cauces arenosos meándricos: <code>Manning n = 0.025–0.035</code>; llanuras en pastos <code>0.035–0.050</code> y bosques de galería <code>0.100–0.140</code> (Chow, 1959).</li>
+                  <li><strong>Tc y Lluvia:</strong> descarta fórmulas de microcuenca/montaña (Kirpich, FAA, Kerby) y verifica velocidad aparente <code>v = Lc / Tc ∈ [0.3, 1.5] m/s</code> (Chow et al., 1988). El <strong>FRA (&lt; 0.94)</strong> e isoyetas TPS son obligatorios para evitar sobredimensionar la lluvia areal (WMO, 2008).</li>
+                </ul>
+                <ul data-lang="en" hidden>
+                  <li><strong>Topography &amp; DEM:</strong> mean slope <code>S_m &lt; 5%</code>, channel <code>S_TS &lt; 0.5%</code>, <code>A &gt; 100 km²</code> (e.g., Yucao River, Orinoco plains, lowland valleys). Monitor Fill Sinks modified cells (ideally <code>&lt; 10%</code>; Wang &amp; Liu, 2006) and cross-check channels against satellite imagery.</li>
+                  <li><strong>Soils &amp; Roughness:</strong> evaluate internal drainage and water table (deep oxisols → <code>HSG B</code>; poorly drained clays/wetlands → <code>HSG D</code>; USDA-NRCS, 2009). Sandy meandering channels: <code>Manning n = 0.025–0.035</code>; pasture floodplains <code>0.035–0.050</code>; gallery forest <code>0.100–0.140</code> (Chow, 1959).</li>
+                  <li><strong>Tc &amp; Rainfall:</strong> discard small/steep formulas (Kirpich, FAA, Kerby) and check apparent wave speed <code>v = Lc / Tc ∈ [0.3, 1.5] m/s</code> (Chow et al., 1988). <strong>ARF (&lt; 0.94)</strong> and TPS isohyets are mandatory to avoid overestimating basin rainfall (WMO, 2008).</li>
+                </ul>
+              </div>
+              <div class="regime-card">
+                <h4 data-lang="es">Modelación de crecidas y uso en tu estudio (Pasos 6–7)</h4>
+                <h4 data-lang="en" hidden>Flood modeling &amp; study applications (Steps 6–7)</h4>
+                <ul data-lang="es">
+                  <li><strong>Hidrograma Unitario:</strong> adopta factores de atenuación de planicie: <strong>SCS PRF = 200–300</strong> (tipo Delmarva 284; USDA-NRCS NEH-630 Cap. 16, 2007) y <strong>Clark ρ = 0.55–0.75</strong> (Yucao calibrado: <code>ρ = 0.634</code>, <code>PRF ≈ 201</code>).</li>
+                  <li><strong>Cautela con Semi-distribuido:</strong> si la cuenca es homogénea y el cauce desborda a planicie (<code>y_ref &gt; 5 m</code>), el tránsito 1D en cauce simple sobreestima el pico; prefiere <strong>HU Clark MDE calibrado</strong> (Beven, 2012; Reed et al., 2004) o acopla los hidrogramas de subcuenca a <strong>HEC-RAS 2D / Iber</strong>.</li>
+                  <li><strong>¿Para qué te sirve?</strong> Puentes sobre ríos de llanura, jarillones y obras de protección de margen, zonificación de inundaciones lentas 2D y calibración hidrométrica formal (Paso 7).</li>
+                </ul>
+                <ul data-lang="en" hidden>
+                  <li><strong>Unit Hydrograph:</strong> apply lowland attenuation factors: <strong>SCS PRF = 200–300</strong> (Delmarva-type 284; USDA-NRCS NEH-630 Ch. 16, 2007) and <strong>Clark ρ = 0.55–0.75</strong> (calibrated Yucao: <code>ρ = 0.634</code>, <code>PRF ≈ 201</code>).</li>
+                  <li><strong>Semi-distributed caution:</strong> on homogeneous plains with overbank flooding (<code>y_ref &gt; 5 m</code>), single-channel 1D routing overestimates peaks; prefer <strong>calibrated lumped DEM Clark</strong> (Beven, 2012; Reed et al., 2004) or route subbasin inflows in <strong>HEC-RAS 2D / Iber</strong>.</li>
+                  <li><strong>What it delivers for your study:</strong> lowland river bridges, levees and bank-protection works, 2D flood-inundation zoning, and formal streamgauge calibration (Step 7).</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="reg-urban" hidden>
+            <div class="regime-grid">
+              <div class="regime-card">
+                <h4 data-lang="es">Firma física y parámetros clave (Pasos 1–5)</h4>
+                <h4 data-lang="en" hidden>Physical signature &amp; key parameters (Steps 1–5)</h4>
+                <ul data-lang="es">
+                  <li><strong>Topografía y Cobertura:</strong> usa MDE fino (<code>0.5–5 m</code>, dron/LiDAR). El modo <strong>Híbrido 10 m + OSM</strong> del Paso 3 vectoriza automáticamente huellas de edificaciones (<code>CN ≈ 98</code>, <code>C ≈ 0.85–0.95</code>) y red vial; si dispones de catastro predial, cárgalo como capa vectorial propia.</li>
+                  <li><strong>Red Pluvial (Paso 4):</strong> activa el modo <strong>Urbano / Mixto</strong>: <em>Nivel 1</em> estima <code>Tc = t_entrada (5–15 min) + t_flujo (Manning + pérdidas HEC-22)</code> usando línea digitalizada y profundidad media de batea (FHWA, 2009; MVCT RAS, 2017); <em>Nivel 2</em> importa tu red ramificada desde Excel/CSV o <strong>EPA SWMM <code>.inp</code></strong>.</li>
+                  <li><strong>Rugosidad 2D:</strong> pavimentos <code>n = 0.015–0.022</code>; manzanas urbanas sin edificios recortados en malla <code>n = 0.080–0.150</code> (Kalyanapu et al., 2009; USACE, 2024).</li>
+                </ul>
+                <ul data-lang="en" hidden>
+                  <li><strong>Topography &amp; Cover:</strong> use fine DEM (<code>0.5–5 m</code>, drone/LiDAR). Step 3's <strong>10 m Hybrid + OSM</strong> automatically captures building footprints (<code>CN ≈ 98</code>, <code>C ≈ 0.85–0.95</code>) and road corridors; when parcel cadastre exists, load it as a custom vector layer.</li>
+                  <li><strong>Stormwater Network (Step 4):</strong> enable <strong>Urban / Mixed Mode</strong>: <em>Level 1</em> computes <code>Tc = t_inlet (5–15 min) + t_pipe (Manning + HEC-22 manhole losses)</code> using a digitized centerline and mean invert depth (FHWA, 2009; MVCT RAS, 2017); <em>Level 2</em> imports branched networks from Excel/CSV or <strong>EPA SWMM <code>.inp</code></strong>.</li>
+                  <li><strong>2D Roughness:</strong> asphalt/concrete <code>n = 0.015–0.022</code>; urban blocks without explicit building footprints in mesh <code>n = 0.080–0.150</code> (Kalyanapu et al., 2009; USACE, 2024).</li>
+                </ul>
+              </div>
+              <div class="regime-card">
+                <h4 data-lang="es">Modelación de crecidas y uso en tu estudio (Pasos 6–7)</h4>
+                <h4 data-lang="en" hidden>Flood modeling &amp; study applications (Steps 6–7)</h4>
+                <ul data-lang="es">
+                  <li><strong>Caudal de diseño:</strong> para áreas drenadas <code>A ≤ 0.8–2.5 km²</code> usa Método Racional (<code>C</code> ponderado por <code>Tr</code>; Suárez, 2001) y <strong>Hidrograma Compuesto Mixto</strong> cuando una quebrada natural recibe descargas pluviales urbanas (Paso 6 descompone y suma ambos hidrogramas en el tiempo).</li>
+                  <li><strong>Parámetros HU:</strong> <strong>SCS PRF = 484–550</strong> y <strong>Clark ρ = 0.15–0.30</strong> por alta impermeabilidad y conducción entubada; evalúa <code>Tr = 2, 5, 10, 25, 50 y 100 años</code> (RAS Res. 0330/2017).</li>
+                  <li><strong>¿Para qué te sirve?</strong> Planes Maestros de Alcantarillado Pluvial (PMAA), redes de drenaje urbano sostenible (SUDS), estudios de inundación urbana 1D/2D acoplada (SWMM + Iber/HEC-RAS 2D) y permisos de ocupación de cauce.</li>
+                </ul>
+                <ul data-lang="en" hidden>
+                  <li><strong>Design Discharge:</strong> for catchments <code>A ≤ 0.8–2.5 km²</code> use the Rational Method (<code>Tr</code>-adjusted <code>C</code>; Suárez, 2001) and the <strong>Mixed Composite Hydrograph</strong> when a natural stream receives urban storm sewer inflows (Step 6 convolves and superposes both hydrographs in time).</li>
+                  <li><strong>UH Parameters:</strong> <strong>SCS PRF = 484–550</strong> and <strong>Clark ρ = 0.15–0.30</strong> due to high imperviousness and piped conveyance; verify <code>Tr = 2, 5, 10, 25, 50, and 100 yr</code> (RAS Res. 0330/2017).</li>
+                  <li><strong>What it delivers for your study:</strong> urban stormwater master plans, SUDS/LID sizing, coupled 1D/2D urban flood modeling (SWMM + Iber/HEC-RAS 2D), and stream-crossing permits.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h3 data-lang="es">Tabla maestra de referencia paramétrica por régimen de cuenca</h3>
+        <h3 data-lang="en" hidden>Master Parameter Reference Table by Watershed Regime</h3>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-lang="es">Parámetro / Decisión</th><th data-lang="en" hidden>Parameter / Decision</th>
+                <th data-lang="es">Alta pendiente (Montaña)</th><th data-lang="en" hidden>Steep (Mountain)</th>
+                <th data-lang="es">Pendiente media</th><th data-lang="en" hidden>Moderate (Foothill)</th>
+                <th data-lang="es">Plana / Llanura (Yucao)</th><th data-lang="en" hidden>Flat / Plain (Yucao)</th>
+                <th data-lang="es">Urbana / Mixta</th><th data-lang="en" hidden>Urban / Mixed</th>
+                <th data-lang="es">Referencia base</th><th data-lang="en" hidden>Primary Reference</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong><span data-lang="es">MDE y Umbral A₀</span><span data-lang="en" hidden>DEM &amp; Threshold A₀</span></strong></td>
+                <td>1–12.5 m · 0.05–0.5 km²</td>
+                <td>10–30 m · 0.2–2.0 km²</td>
+                <td>10–30 m · 0.5–5.0 km²</td>
+                <td>0.5–5 m · <span data-lang="es">colectores</span><span data-lang="en" hidden>pipes</span></td>
+                <td>Wang &amp; Liu (2006); Montgomery &amp; Foufoula-Georgiou (1993)</td>
+              </tr>
+              <tr>
+                <td><strong><span data-lang="es">Manning n (cauce / ladera)</span><span data-lang="en" hidden>Manning n (channel / land)</span></strong></td>
+                <td>0.045–0.070 / 0.06–0.16</td>
+                <td>0.035–0.050 / 0.04–0.12</td>
+                <td>0.025–0.035 / 0.035–0.12</td>
+                <td>0.013–0.020 / 0.015–0.15</td>
+                <td>Chow (1959); Arcement &amp; Schneider (1989); USACE (2024)</td>
+              </tr>
+              <tr>
+                <td><strong><span data-lang="es">Ecuaciones Tc clave</span><span data-lang="en" hidden>Key Tc Equations</span></strong></td>
+                <td>Kirpich, Giandotti, Témez, SCS</td>
+                <td>Témez, Giandotti, Bransby-W.</td>
+                <td>Témez, Giandotti, Bransby-W. (v=0.3–1.5 m/s)</td>
+                <td>t_e (5–15 m) + Manning + HEC-22</td>
+                <td>Kirpich (1940); Témez (1978); Chow et al. (1988); FHWA (2009)</td>
+              </tr>
+              <tr>
+                <td><strong><span data-lang="es">Factor Reducción Área (FRA)</span><span data-lang="en" hidden>Area Reduction Factor (ARF)</span></strong></td>
+                <td>0.97–1.00 (A &lt; 25 km²)</td>
+                <td>0.94–0.99 (25–500 km²)</td>
+                <td>&lt; 0.94 (A &gt; 500 km²)</td>
+                <td>1.00 (<span data-lang="es">celda convectiva</span><span data-lang="en" hidden>convective cell</span>)</td>
+                <td>WMO (2008); Leclerc &amp; Schaake (1972)</td>
+              </tr>
+              <tr class="row-highlight">
+                <td><strong>SCS PRF (NEH-630)</strong></td>
+                <td><strong>484–600</strong></td>
+                <td><strong>380–484</strong></td>
+                <td><strong>200–300</strong> (Delmarva 284)</td>
+                <td><strong>484–550</strong></td>
+                <td>USDA-NRCS NEH-630 Ch. 16 (2007)</td>
+              </tr>
+              <tr class="row-highlight">
+                <td><strong>Clark ρ = R / (Tc + R)</strong></td>
+                <td><strong>0.25–0.40</strong></td>
+                <td><strong>0.40–0.55</strong></td>
+                <td><strong>0.55–0.75</strong> (Yucao 0.634)</td>
+                <td><strong>0.15–0.30</strong></td>
+                <td>Clark (1945); Sabol (1988); USACE (2024)</td>
+              </tr>
+              <tr>
+                <td><strong><span data-lang="es">Método de caudal sugerido</span><span data-lang="en" hidden>Suggested Flood Method</span></strong></td>
+                <td><span data-lang="es">Racional (≤2.5 km²) / HU Clark</span><span data-lang="en" hidden>Rational (≤2.5 km²) / Clark</span></td>
+                <td><span data-lang="es">HU Clark / Semi-dist. DAG</span><span data-lang="en" hidden>Clark IUH / Semi-dist. DAG</span></td>
+                <td><span data-lang="es">HU Clark MDE (+ 2D planicie)</span><span data-lang="en" hidden>DEM Clark (+ 2D floodplain)</span></td>
+                <td><span data-lang="es">Racional / Mixto Compuesto</span><span data-lang="en" hidden>Rational / Mixed Composite</span></td>
+                <td>INVIAS (2009); Beven (2012); Reed et al. (2004)</td>
+              </tr>
+              <tr>
+                <td><strong><span data-lang="es">Meta Calibración (Paso 7)</span><span data-lang="en" hidden>Calibration Target (Step 7)</span></strong></td>
+                <td colspan="4"><span data-lang="es">|PBIAS| ≤ 15 % · KGE ≥ 0.75 · NSE ≥ 0.65 · cuantiles dentro de IC-95 % Bootstrap (n ≥ 15–20 años)</span><span data-lang="en" hidden>|PBIAS| ≤ 15% · KGE ≥ 0.75 · NSE ≥ 0.65 · quantiles within 95% Bootstrap CI (n ≥ 15–20 yr)</span></td>
+                <td>Moriasi et al. (2007, 2015); Gupta et al. (2009); England et al. (2019)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================================================================
            STEP 1: DEM CONDITIONING & DRAINAGE NETWORK
            ================================================================ -->
       <section class="step-section" id="step-1">
@@ -366,6 +635,25 @@
               <span data-lang="en" hidden><strong>Map 1A (Yucao River, 400 DPI):</strong> baked RGBA shaded relief, Strahler order-6 drainage network, and meandering main channel (<code>145.23 km</code>).</span>
             </figcaption>
           </figure>
+        </div>
+
+        <div class="callout callout-guide">
+          <div data-lang="es">
+            <p class="callout-guide-title">Aplica el Paso 1 a tu cuenca (Alta pendiente vs. Media vs. Plana)</p>
+            <ul>
+              <li><strong>Alta pendiente / montaña:</strong> usa MDE de <code>1–12.5 m</code> para resolver quebradas encañonadas; el porcentaje de celdas modificadas por <em>Fill Sinks</em> (Wang &amp; Liu, 2006) suele ser bajo (<code>&lt; 4 %</code>) y el suavizado Chaikin evita sobreestimar longitudes por efecto «escalera» de píxeles.</li>
+              <li><strong>Pendiente media:</strong> <code>ALOS PALSAR 12.5 m</code> o <code>Copernicus GLO-30</code> suelen ofrecer el mejor balance entre precisión y tiempo de cómputo; verifica que el orden Strahler máximo coincida con la cartografía base 1:25 000.</li>
+              <li><strong>Plana / llanura (como Yucao):</strong> revisa siempre la capa <em>Zonas modificadas por Fill Sinks</em>: si supera <code>15–20 %</code> o crea tramos artificialmente rectos en planicies/humedales, depura artefactos del MDE o valida la traza del cauce principal con imagen satelital antes del Paso 2.</li>
+            </ul>
+          </div>
+          <div data-lang="en" hidden>
+            <p class="callout-guide-title">Apply Step 1 to your study (Steep vs. Moderate vs. Flat basins)</p>
+            <ul>
+              <li><strong>Steep / mountain basins:</strong> use <code>1–12.5 m</code> DEMs to resolve incised ravines; <em>Fill Sinks</em> modified area (Wang &amp; Liu, 2006) is usually low (<code>&lt; 4%</code>) and Chaikin smoothing prevents pixel staircase length bias.</li>
+              <li><strong>Moderate foothill basins:</strong> <code>ALOS PALSAR 12.5 m</code> or <code>Copernicus GLO-30</code> provide an optimal accuracy/speed trade-off; check that top Strahler orders match 1:25,000 base hydrography.</li>
+              <li><strong>Flat / floodplain basins (like Yucao):</strong> inspect the <em>Fill Sinks modified zones</em> raster: if filled cells exceed <code>15–20%</code> or create artificially straight lines across wetlands, inspect DEM artifacts or verify the main stem against satellite imagery before Step 2.</li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -423,6 +711,25 @@
               <span data-lang="en" hidden><strong>Map 1B (IGAC Slopes %):</strong> <code>75.0%</code> of the Yucao River watershed is flat to gently sloping (<code>0–7%</code>; mean slope <code>5.38%</code>).</span>
             </figcaption>
           </figure>
+        </div>
+
+        <div class="callout callout-guide">
+          <div data-lang="es">
+            <p class="callout-guide-title">Aplica el Paso 2 a tu cuenca (Ubicación del cierre según el tipo de proyecto)</p>
+            <ul>
+              <li><strong>Obras puntuales en montaña o piedemonte (puentes, alcantarillas, bocatomas):</strong> acerca el zoom hasta ver el píxel del cauce; si el punto queda cerca de una quebrada afluente, el <em>snap anti-confluencia</em> evita capturar por error el río receptor.</li>
+              <li><strong>Cuencas planas o con estación hidrométrica:</strong> sitúa el cierre exactamente en las coordenadas de la estación de aforo (p. ej. puente Río Yucao) y compara el área delimitada contra el área publicada por la autoridad ambiental/IDEAM (tolerancia recomendada <code>±3–5 %</code>).</li>
+              <li><strong>Estudios multi-punto o viales:</strong> no repitas el Paso 1; utiliza <strong>＋ Nueva</strong> en la barra superior para delimitar varias obras a lo largo del corredor vial sobre la misma Red Hídrica.</li>
+            </ul>
+          </div>
+          <div data-lang="en" hidden>
+            <p class="callout-guide-title">Apply Step 2 to your study (Pour-point placement by project type)</p>
+            <ul>
+              <li><strong>Point structures in steep/foothill terrain (bridges, culverts, intakes):</strong> zoom in to channel-pixel scale; near tributary junctions, <em>anti-confluence snapping</em> prevents accidentally capturing the larger receiving river.</li>
+              <li><strong>Flat basins or gauged studies:</strong> place the outlet at the exact streamgauge coordinates (e.g., Yucao bridge) and verify the delineated area against the official gauge drainage area (target tolerance <code>±3–5%</code>).</li>
+              <li><strong>Corridor / multi-crossing studies:</strong> do not re-run Step 1; use <strong>＋ New</strong> in the top bar to delineate multiple crossings along a highway or pipeline over the same drainage network.</li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -567,6 +874,25 @@
             </div>
           </div>
         </div>
+
+        <div class="callout callout-guide">
+          <div data-lang="es">
+            <p class="callout-guide-title">Aplica el Paso 3 a tu cuenca (Selección de HSG, AMC y Manning 2D — USDA-NRCS &amp; Chow)</p>
+            <ul>
+              <li><strong>Cómo escoger el Grupo Hidrológico de Suelo (HSG — USDA-NRCS NEH-630 Cap. 7, 2009):</strong> <code>HSG A</code> = arenas/gravas profundas de alta infiltración (<code>Ksat &gt; 40 mm/h</code>); <code>HSG B</code> = suelos francos, cenizas volcánicas u oxisoles profundos bien drenados (como la Altillanura del Yucao); <code>HSG C</code> = franco-arcillosos, suelos someros de ladera o piedemonte compactado; <code>HSG D</code> = arcillas expansivas, roca superficial, humedales o suelos urbanos altamente intervenidos.</li>
+              <li><strong>Criterio de rugosidad 2D editable:</strong> antes de exportar <code>rugosidad_manning.shp</code> a <strong>HEC-RAS 2D / Iber</strong>, ajusta la tabla en pantalla si tu estudio incluye cauces rocosos de montaña (<code>n = 0.045–0.070</code>), ríos arenosos de llanura (<code>0.025–0.035</code>) o centros poblados sin edificios recortados en malla (<code>0.080–0.150</code>; Chow, 1959; Kalyanapu et al., 2009).</li>
+              <li><strong>Si cambias de HSG más adelante:</strong> puedes regresar al Paso 3 en cualquier momento; el sistema DAG mantendrá intactos los Pasos 4 y 5, sincronizará el nuevo <code>CN</code> hacia el Paso 6 y sus subcuencas, y solo te pedirá recalcular caudales.</li>
+            </ul>
+          </div>
+          <div data-lang="en" hidden>
+            <p class="callout-guide-title">Apply Step 3 to your study (Choosing HSG, AMC &amp; 2D Manning n — USDA-NRCS &amp; Chow)</p>
+            <ul>
+              <li><strong>Selecting the Hydrologic Soil Group (HSG — USDA-NRCS NEH-630 Ch. 7, 2009):</strong> <code>HSG A</code> = deep sands/gravels with high infiltration (<code>Ksat &gt; 40 mm/h</code>); <code>HSG B</code> = loams, volcanic ash, or deep well-drained oxisols (like Yucao savanna); <code>HSG C</code> = sandy clay loams, shallow hillslope soils, or compacted foothills; <code>HSG D</code> = swelling clays, shallow bedrock, wetlands, or heavily compacted urban soils.</li>
+              <li><strong>Inline 2D roughness tuning:</strong> before exporting <code>rugosidad_manning.shp</code> to <strong>HEC-RAS 2D / Iber</strong>, double-click the table to refine mountain boulder streams (<code>n = 0.045–0.070</code>), sandy lowland rivers (<code>0.025–0.035</code>), or urban blocks without explicit building cutouts (<code>0.080–0.150</code>; Chow, 1959; Kalyanapu et al., 2009).</li>
+              <li><strong>Revising HSG later:</strong> you can return to Step 3 anytime; DAG tracking preserves Steps 4 and 5 untouched, auto-syncs the updated <code>CN</code> into Step 6 and its subbasins, and flags only flood computation for refresh.</li>
+            </ul>
+          </div>
+        </div>
       </section>
 
       <!-- ================================================================
@@ -674,6 +1000,25 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div class="callout callout-guide">
+          <div data-lang="es">
+            <p class="callout-guide-title">Aplica el Paso 4 a tu cuenca (Lectura diagnóstica de forma, relieve y Tc)</p>
+            <ul>
+              <li><strong>Alta pendiente / torrencial:</strong> busca la tríada <code>Kc &lt; 1.35</code> + <code>HI &gt; 0.55</code> + <code>S_TS &gt; 3 %</code> (Strahler, 1952). Aquí las fórmulas <em>Kirpich</em>, <em>Giandotti</em>, <em>Témez</em> y <em>SCS Lag</em> operan dentro de su dominio y producen <code>Tc</code> cortos (minutos a pocas horas) con picos agudos.</li>
+              <li><strong>Pendiente media:</strong> presta atención al contraste entre la pendiente media de vertiente y la pendiente compensada <em>Taylor-Schwarz</em> (<code>S_TS</code>); cuando la cuenca es alargada (<code>Kc &gt; 1.5</code>) y la función de ancho <code>W(x)</code> muestra dos picos, anticipa hidrogramas bimodales que justifican subdivisión.</li>
+              <li><strong>Plana / gran cuenca (como Yucao):</strong> verifica siempre la velocidad aparente <code>v = Lc / Tc</code> (rango físico habitual en ríos de llanura: <code>0.3–1.5 m/s</code>; Chow et al., 1988). Confía en la mediana de ecuaciones <strong>en dominio</strong> y en la curva distancia–área real del MDE que alimentará el HU de Clark.</li>
+            </ul>
+          </div>
+          <div data-lang="en" hidden>
+            <p class="callout-guide-title">Apply Step 4 to your study (Diagnostic reading of shape, relief &amp; Tc)</p>
+            <ul>
+              <li><strong>Steep / torrential basins:</strong> watch for the flash-flood triad <code>Kc &lt; 1.35</code> + <code>HI &gt; 0.55</code> + <code>S_TS &gt; 3%</code> (Strahler, 1952). Here <em>Kirpich</em>, <em>Giandotti</em>, <em>Témez</em>, and <em>SCS Lag</em> sit squarely in domain and yield short <code>Tc</code> values with sharp peaks.</li>
+              <li><strong>Moderate foothill basins:</strong> compare hillslope slope against <em>Taylor-Schwarz</em> compensated slope (<code>S_TS</code>); if the basin is elongated (<code>Kc &gt; 1.5</code>) and the width function <code>W(x)</code> is bimodal, expect double-peaked hydrographs that warrant subbasin partitioning.</li>
+              <li><strong>Flat / large basins (like Yucao):</strong> always sanity-check apparent wave velocity <code>v = Lc / Tc</code> (physical lowland range: <code>0.3–1.5 m/s</code>; Chow et al., 1988). Rely on the <strong>in-domain</strong> median and the real DEM distance–area histogram feeding Clark's IUH.</li>
+            </ul>
           </div>
         </div>
       </section>
@@ -802,6 +1147,25 @@
                 </figcaption>
               </figure>
             </div>
+          </div>
+        </div>
+
+        <div class="callout callout-guide">
+          <div data-lang="es">
+            <p class="callout-guide-title">Aplica el Paso 5 a tu cuenca (Densidad de estaciones, FRA e IDF según escala)</p>
+            <ul>
+              <li><strong>Microcuencas de montaña o urbanas (<code>A &lt; 25 km²</code>):</strong> una tormenta convectiva cubre toda la cuenca, por lo que <code>FRA ≈ 1.00</code> (WMO, 2008). Si tienes solo 1 estación cercana válida, omite isoyetas y verifica la curva IDF de duraciones cortas (<code>10–60 min</code>) frente a la regional INVIAS.</li>
+              <li><strong>Cuencas medianas de piedemonte (<code>25–500 km²</code>):</strong> busca al menos <code>3–5</code> estaciones que cubran cabecera y valle para capturar gradientes orográficos; revisa los gráficos de Doble Masa (<code>R² &gt; 0.98</code>) y Pettitt antes de aceptar la serie.</li>
+              <li><strong>Macrocuencas planas (<code>A &gt; 500 km²</code>, como Yucao) y estudios internacionales:</strong> mantén activo el <strong>FRA</strong> (Leclerc &amp; Schaake, 1972; WMO, 2008) y espacializa por <strong>Isoyetas TPS/IDW</strong>. Si trabajas fuera de Colombia, usa el formato CSV genérico internacional o introduce directamente tus coeficientes IDF <code>(K, m, n)</code> en el Paso 6.</li>
+            </ul>
+          </div>
+          <div data-lang="en" hidden>
+            <p class="callout-guide-title">Apply Step 5 to your study (Gauge density, ARF &amp; IDF by basin scale)</p>
+            <ul>
+              <li><strong>Steep or urban micro-catchments (<code>A &lt; 25 km²</code>):</strong> a single convective cell can cover the entire catchment, so <code>ARF ≈ 1.00</code> (WMO, 2008). With 1 valid nearby gauge, skip isohyets and compare short-duration IDF intensities (<code>10–60 min</code>) against regional curves.</li>
+              <li><strong>Moderate foothill basins (<code>25–500 km²</code>):</strong> aim for <code>3–5</code> gauges spanning headwaters and valley floor to capture orographic gradients; verify Double Mass curves (<code>R² &gt; 0.98</code>) and Pettitt homogeneity before fitting extremes.</li>
+              <li><strong>Large flat basins (<code>A &gt; 500 km²</code>, like Yucao) &amp; global projects:</strong> keep <strong>ARF</strong> enabled (Leclerc &amp; Schaake, 1972; WMO, 2008) and interpolate via <strong>TPS/IDW Isohyets</strong>. Outside Colombia, import the generic international CSV template or enter local IDF parameters <code>(K, m, n)</code> directly in Step 6.</li>
+            </ul>
           </div>
         </div>
       </section>
@@ -933,6 +1297,25 @@
             </div>
           </div>
         </div>
+
+        <div class="callout callout-guide">
+          <div data-lang="es">
+            <p class="callout-guide-title">Aplica el Paso 6 a tu cuenca (Elección de HU, PRF, Clark ρ y Subdivisión)</p>
+            <ul>
+              <li><strong>Alta pendiente / urbana pequeña:</strong> con <code>A ≤ 2.5 km²</code> utiliza el Método Racional como diseño primario (INVIAS, 2009; MVCT RAS, 2017); entre <code>2.5–50 km²</code> adopta <strong>HU Clark MDE</strong> (<code>ρ = 0.25–0.40</code>) o <strong>SCS PRF = 484–600</strong> (USDA-NRCS, 2007).</li>
+              <li><strong>Pendiente media heterogénea:</strong> activa el <strong>Modo Semi-distribuido DAG</strong> cuando el diagnóstico supere <code>5–6 / 12</code> por diferencias reales de lluvia (<code>±15 %</code>), cobertura (<code>ΔCN &gt; 10</code>) o geometría bifurcada; exporta el <code>.basin</code> a <strong>HEC-HMS</strong> si requieres embalses o tránsito avanzado.</li>
+              <li><strong>Plana / llanura aluvial (como Yucao):</strong> evita usar <code>PRF = 484</code> sin ajustar (sobreestima el pico en planicies); trabaja con <code>PRF = 200–300</code> y <code>Clark ρ = 0.55–0.75</code> (Sabol, 1988). Si se activa la alerta de planicie (<code>y_ref &gt; 5 m</code>), lleva los hidrogramas CSV + <code>rugosidad_manning.shp</code> a <strong>HEC-RAS 2D / Iber</strong> para simular el almacenamiento real en vegas.</li>
+            </ul>
+          </div>
+          <div data-lang="en" hidden>
+            <p class="callout-guide-title">Apply Step 6 to your study (Selecting UH, PRF, Clark ρ &amp; Subdivision)</p>
+            <ul>
+              <li><strong>Steep / small urban catchments:</strong> below <code>2.5 km²</code> use the Rational Method as primary design (INVIAS, 2009; MVCT RAS, 2017); for <code>2.5–50 km²</code> adopt <strong>DEM Clark IUH</strong> (<code>ρ = 0.25–0.40</code>) or <strong>SCS PRF = 484–600</strong> (USDA-NRCS, 2007).</li>
+              <li><strong>Heterogeneous foothill basins:</strong> enable <strong>Semi-Distributed DAG Mode</strong> when the diagnostic exceeds <code>5–6 / 12</code> due to real rainfall gradients (<code>±15%</code>), land-cover contrast (<code>ΔCN &gt; 10</code>), or bifurcated tributaries; export the <code>.basin</code> file to <strong>HEC-HMS</strong> for reservoirs or advanced routing.</li>
+              <li><strong>Flat / alluvial plains (like Yucao):</strong> avoid unadjusted <code>PRF = 484</code> (overestimates lowland peaks); apply <code>PRF = 200–300</code> and <code>Clark ρ = 0.55–0.75</code> (Sabol, 1988). When the floodplain alert triggers (<code>y_ref &gt; 5 m</code>), export CSV hydrographs + <code>rugosidad_manning.shp</code> to <strong>HEC-RAS 2D / Iber</strong> to capture true overbank attenuation.</li>
+            </ul>
+          </div>
+        </div>
       </section>
 
       <!-- ================================================================
@@ -1011,6 +1394,23 @@
               <span data-lang="en" hidden><strong>Hydrometric Calibration (Gauge 35127020 — Campamento Yucao):</strong> (left) 41-year AMS series with Theil-Sen slope (<code>+13.5 m³/s/dec</code>) and Pettitt change point (1989); (right) observed Gumbel frequency curve + 95% CI band compared against calibrated <code>Clark IUH</code> (<code>PBIAS +0.2%</code>, <code>KGE 0.909</code>), SCS, and Semi-distributed models.</span>
             </figcaption>
           </figure>
+        </div>
+
+        <div class="callout callout-guide">
+          <div data-lang="es">
+            <p class="callout-guide-title">Aplica el Paso 7 a tu cuenca (Con aforos vs. Cuenca no aforada)</p>
+            <ul>
+              <li><strong>Si tienes estación en la salida o en un nodo interno (<code>n ≥ 15–20 años</code>):</strong> prefiere series de <em>caudales máximos instantáneos</em> en cuencas pequeñas/torrenciales (donde el pico dura minutos y el caudal medio diario subestima fuertemente por factor de Fuller; Fuller, 1914). En grandes ríos de llanura (<code>Tc &gt; 24 h</code>), el <em>máximo diario/mensual</em> ya representa fielmente la cresta y permite calibrar <code>CN</code> y <code>Clark R</code> buscando <code>|PBIAS| ≤ 15 %</code>, <code>KGE ≥ 0.75</code> y <code>NSE ≥ 0.65</code> (Moriasi et al., 2007, 2015; Gupta et al., 2009).</li>
+              <li><strong>Si tu cuenca es NO aforada (sin estación limnimétrica):</strong> omite el Paso 7, utiliza los rangos de la <a href="#guide-regimes">Guía por tipo de cuenca</a> (<code>HSG</code>, <code>PRF</code> y <code>Clark ρ</code>), contrasta el caudal específico <code>q100 = Q100 / A [m³/(s·km²)]</code> contra estudios regionales vecinos y reporta explícitamente la banda de sensibilidad <code>AMC-II vs. AMC-III</code>.</li>
+            </ul>
+          </div>
+          <div data-lang="en" hidden>
+            <p class="callout-guide-title">Apply Step 7 to your study (Gauged vs. Ungauged watersheds)</p>
+            <ul>
+              <li><strong>With an outlet or internal streamgauge (<code>n ≥ 15–20 yr</code>):</strong> prioritize <em>instantaneous annual peak</em> records on small/steep catchments (where daily-mean flows severely underestimate sharp peaks via Fuller's ratio; Fuller, 1914). On large lowland rivers (<code>Tc &gt; 24 h</code>), <em>daily/monthly maxima</em> accurately capture the flood crest and support physically bounded <code>CN</code> and <code>Clark R</code> calibration targeting <code>|PBIAS| ≤ 15%</code>, <code>KGE ≥ 0.75</code>, and <code>NSE ≥ 0.65</code> (Moriasi et al., 2007, 2015; Gupta et al., 2009).</li>
+              <li><strong>On ungauged basins (no streamgauge):</strong> skip Step 7, parameterize <code>HSG</code>, <code>PRF</code>, and <code>Clark ρ</code> using the <a href="#guide-regimes">Basin-Regime Guide</a>, cross-check specific discharge <code>q100 = Q100 / A [m³/(s·km²)]</code> against neighboring regional studies, and report an explicit <code>AMC-II vs. AMC-III</code> sensitivity envelope.</li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -1217,9 +1617,11 @@
         </div>
 
         <ol class="ref-list">
+          <li>Arcement, G. J., &amp; Schneider, V. R. (1989). <em>Guide for Selecting Manning's Roughness Coefficients for Natural Channels and Flood Plains</em>. U.S. Geological Survey Water-Supply Paper 2339.</li>
           <li>Bell, F. C. (1969). Generalized rainfall-duration-frequency relationships. <em>Journal of the Hydraulics Division, ASCE</em>, 95(1), 311–327.</li>
           <li>Beven, K. (2012). <em>Rainfall-Runoff Modelling: The Primer</em> (2nd ed.). Wiley-Blackwell.</li>
           <li>Bladé, E., Cea, L., Corestein, G., Escolano, E., Puertas, J., Vázquez-Cendón, E., Dolz, J., &amp; Coll, A. (2014). Iber: herramienta de simulación numérica del flujo en ríos. <em>RIMNI</em>, 30(1), 1–10.</li>
+          <li>Bransby-Williams, G. (1922). Flood discharges and the dimensions of spillways in India. <em>The Engineer</em>, 134, 321–322.</li>
           <li>Campos Aranda, D. F. (1978). <em>Procesos del Ciclo Hidrológico</em>. Universidad Autónoma de San Luis Potosí, México.</li>
           <li>Chow, V. T. (1959). <em>Open-Channel Hydraulics</em>. McGraw-Hill, New York.</li>
           <li>Chow, V. T., Maidment, D. R., &amp; Mays, L. W. (1988). <em>Applied Hydrology</em> (Table 15.1.1, Ch. 7 &amp; Ch. 14). McGraw-Hill, New York.</li>
@@ -1227,6 +1629,7 @@
           <li>England, J. F., Cohn, T. A., Faber, B. A., Stedinger, J. R., Thomas, W. O., Veilleux, A. G., Kiang, J. E., &amp; Mason, R. R. (2019). <em>Guidelines for Determining Flood Flow Frequency — Bulletin 17C</em>. USGS Techniques and Methods, Book 4, Ch. B5. <a href="https://doi.org/10.3133/tm4B5" target="_blank" rel="noopener noreferrer">https://doi.org/10.3133/tm4B5</a></li>
           <li>FHWA (2009). <em>Urban Drainage Design Manual — Hydraulic Engineering Circular No. 22 (HEC-22)</em> (3rd ed.). Federal Highway Administration.</li>
           <li>Fuller, W. E. (1914). Flood flows. <em>Transactions of the ASCE</em>, 77, 564–617.</li>
+          <li>Giandotti, M. (1934). Previsione delle piene e delle magre dei corsi d'acqua. <em>Memorie e Studi Idrografici</em>, 8(2), 107–117.</li>
           <li>Grove, M., Harbor, J., &amp; Engel, B. (1998). Composite vs. distributed curve numbers: Effects on estimates of storm runoff depth. <em>JAWRA</em>, 34(5), 1015–1023.</li>
           <li>Gupta, H. V., Kling, H., Yilmaz, K. K., &amp; Martinez, G. F. (2009). Decomposition of the mean squared error and NSE performance criteria: Implications for improving hydrological modelling. <em>Journal of Hydrology</em>, 377(1–2), 80–91.</li>
           <li>Hosking, J. R. M. (1990). L-moments: Analysis and estimation of distributions using linear combinations of order statistics. <em>JRSS Series B</em>, 52(1), 105–124.</li>
@@ -1234,14 +1637,23 @@
           <li>IDEAM (2010). <em>Leyenda Nacional de Coberturas de la Tierra. CORINE Land Cover adaptada para Colombia 1:100.000</em>. Bogotá D.C.</li>
           <li>INVIAS (2009). <em>Manual de Drenaje para Carreteras</em>. Instituto Nacional de Vías, República de Colombia.</li>
           <li>Kalyanapu, A. J., Burian, S. J., &amp; McPherson, T. N. (2009). Effect of land use-based surface roughness on hydrologic model output. <em>Journal of Spatial Hydrology</em>, 9(2), 51–71.</li>
+          <li>Kirpich, Z. P. (1940). Time of concentration of small agricultural watersheds. <em>Civil Engineering</em>, 10(6), 362.</li>
           <li>Laio, F. (2004). Cramer-von Mises and Anderson-Darling goodness of fit tests for extreme value distributions with unknown parameters. <em>Water Resources Research</em>, 40(9), W09308.</li>
+          <li>Leclerc, G., &amp; Schaake, J. C. (1972). <em>Derivation of Hydrologic Frequency Curves</em> (Report No. 142). Ralph M. Parsons Laboratory, MIT.</li>
           <li>Ministerio de Vivienda, Ciudad y Territorio (2017). <em>Resolución 0330 de 2017 — Reglamento Técnico del Sector de Agua Potable y Saneamiento Básico (RAS)</em>. República de Colombia.</li>
+          <li>Montgomery, D. R., &amp; Foufoula-Georgiou, E. (1993). Channel network source representation using digital elevation models. <em>Water Resources Research</em>, 29(12), 3925–3934.</li>
           <li>Moriasi, D. N., Arnold, J. G., Van Liew, M. W., Bingner, R. L., Harmel, R. D., &amp; Veith, T. L. (2007). Model evaluation guidelines for systematic quantification of accuracy in watershed simulations. <em>Transactions of the ASABE</em>, 50(3), 885–900.</li>
+          <li>Moriasi, D. N., Gitau, M. W., Pai, N., &amp; Daggupati, P. (2015). Hydrologic and water quality models: Performance measures and evaluation criteria. <em>Transactions of the ASABE</em>, 58(6), 1763–1785.</li>
           <li>Pettitt, A. N. (1979). A non-parametric approach to the change-point problem. <em>Journal of the Royal Statistical Society, Series C</em>, 28(2), 126–135.</li>
           <li>Reed, S., Koren, V., Smith, M., Zhang, Z., Moreda, F., &amp; Seo, D.-J. (2004). Overall distributed model intercomparison project results. <em>Journal of Hydrology</em>, 298(1–4), 27–60.</li>
+          <li>Sabol, G. V. (1988). Clark unit hydrograph and R-parameter estimation. <em>Journal of Hydraulic Engineering, ASCE</em>, 114(1), 103–111.</li>
+          <li>Strahler, A. N. (1952). Hypsometric (area-altitude) analysis of erosional topography. <em>Geological Society of America Bulletin</em>, 63(11), 1117–1142.</li>
           <li>Suárez, J. (2001). <em>Control de erosión en zonas tropicales</em>. Instituto de Investigaciones sobre Erosión y Deslizamientos, Bucaramanga, Colombia.</li>
+          <li>Tarboton, D. G., Bras, R. L., &amp; Rodriguez-Iturbe, I. (1991). On the extraction of channel networks from digital elevation data. <em>Hydrological Processes</em>, 5(1), 81–100.</li>
+          <li>Taylor, A. B., &amp; Schwarz, H. E. (1952). Unit-hydrograph lag and peak flow related to basin characteristics. <em>Transactions, American Geophysical Union</em>, 33(2), 235–246.</li>
+          <li>Témez, J. R. (1978). <em>Cálculo Hidrometeorológico de Caudales Máximos en Pequeñas Cuencas Naturales</em>. Dirección General de Carreteras, MOPU, Madrid.</li>
           <li>USACE Hydrologic Engineering Center (2000, 2024). <em>HEC-HMS Technical Reference Manual</em> &amp; <em>HEC-RAS 2D Modeling User's Manual</em>. Davis, CA.</li>
-          <li>USDA-NRCS (1986, 2007, 2010). <em>TR-55</em> &amp; <em>National Engineering Handbook Part 630: Hydrology</em> (Chapters 9, 10, 15, and 16).</li>
+          <li>USDA-NRCS (1986, 2007, 2009, 2010). <em>TR-55</em> &amp; <em>National Engineering Handbook Part 630: Hydrology</em> (Chapters 7, 9, 10, 15, and 16).</li>
           <li>Wang, L., &amp; Liu, H. (2006). An efficient method for identifying and filling surface depressions in digital elevation models. <em>IJGIS</em>, 20(2), 193–213.</li>
           <li>WMO (2008). <em>Guide to Hydrological Practices, Vol. I</em> (WMO-No. 168, 6th ed.). World Meteorological Organization, Geneva.</li>
           <li>Zanaga, D., Van De Kerchove, R., Daems, D., et al. (2022). <em>ESA WorldCover 10 m 2021 v200</em>. Zenodo. <a href="https://doi.org/10.5281/zenodo.7254221" target="_blank" rel="noopener noreferrer">https://doi.org/10.5281/zenodo.7254221</a></li>
