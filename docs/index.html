@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HydroTorrens — Manual Interactivo Paso a Paso (QGIS 4)</title>
-  <meta name="description" content="Manual técnico interactivo bilingüe (ES/EN) paso a paso para análisis hidrológico integral en QGIS 4 con HydroTorrens, desde el MDE hasta hidrogramas de diseño.">
+  <title>HydroTorrens v1.2 — Manual Interactivo Paso a Paso (QGIS 4)</title>
+  <meta name="description" content="Manual técnico interactivo bilingüe (ES/EN) paso a paso para análisis hidrológico integral en QGIS 4 con HydroTorrens v1.2.0: MDE, coberturas, rugosidad 2D, morfometría, IDF, modelación semi-distribuida HEC-HMS y calibración hidrométrica.">
   <link rel="stylesheet" href="assets/css/tutorial.css">
 </head>
 <body>
@@ -28,7 +28,7 @@
           </svg>
         </span>
         <span>
-          <span class="brand-title">HydroTorrens v1.1</span>
+          <span class="brand-title">HydroTorrens v1.2</span>
           <span class="brand-sub" data-lang="es">Manual Interactivo Paso a Paso (QGIS 4 · Qt6)</span>
           <span class="brand-sub" data-lang="en" hidden>Interactive Step-by-Step Manual (QGIS 4 · Qt6)</span>
         </span>
@@ -56,66 +56,71 @@
     <div class="hero-inner">
       <div>
         <h1>
-          <span data-lang="es">Del Modelo Digital de Elevación al Hidrograma de Diseño en 6 Pasos</span>
-          <span data-lang="en" hidden>From Digital Elevation Model to Design Flood Hydrograph in 6 Steps</span>
+          <span data-lang="es">Del MDE al Hidrograma Calibrado con Aforos Reales en 7 Pasos</span>
+          <span data-lang="en" hidden>From DEM to Gauge-Calibrated Flood Hydrographs in 7 Steps</span>
         </h1>
         <p class="hero-lead" data-lang="es">
-          Guía técnica interactiva construida sobre un caso de estudio real completo — <strong>Cuenca Río Acacías (350.41 km², Meta, Colombia; MDE 30.8 m EPSG:9377 y 7 estaciones pluviométricas)</strong> — para aprender cada parámetro, interpretar resultados físicos y resolver fallas frecuentes en QGIS 4.
+          Guía técnica interactiva construida sobre un caso de estudio real completo y calibrado — <strong>Cuenca Río Yucao (2306.59 km², Puerto López, Meta, Colombia; MDE 10 m EPSG:9377, 5 pluviómetros depurados y 41 años de caudales observados en la estación 35127020)</strong> — para dominar cada módulo de <strong>HydroTorrens v1.2.0</strong> en QGIS 4.
         </p>
         <p class="hero-lead" data-lang="en" hidden>
-          Interactive technical manual built on a complete real-world case study — <strong>Acacías River Watershed (350.41 km², Meta, Colombia; 30.8 m DEM EPSG:9377 and 7 rain gauges)</strong> — to master every parameter, interpret physical outputs, and troubleshoot common issues in QGIS 4.
+          Interactive technical manual built on a complete, gauge-calibrated real-world watershed — <strong>Yucao River Basin (2306.59 km², Puerto López, Meta, Colombia; 10 m DEM EPSG:9377, 5 post-QC rain gauges, and 41 years of observed flows at gauge 35127020)</strong> — to master every module of <strong>HydroTorrens v1.2.0</strong> in QGIS 4.
         </p>
         <div class="hero-meta-row">
           <span class="pill pill-dark">QGIS 4.0+ · PyQt6</span>
           <span class="pill pill-dark">
-            <span data-lang="es">Alcance global (Pasos 1–4 y 6)</span>
-            <span data-lang="en" hidden>Global scope (Steps 1–4 &amp; 6)</span>
+            <span data-lang="es">Alcance global (Pasos 1–4, 6 y 7)</span>
+            <span data-lang="en" hidden>Global scope (Steps 1–4, 6 &amp; 7)</span>
           </span>
           <span class="pill pill-dark">
             <span data-lang="es">Presets Colombia: IDEAM · INVIAS · RAS</span>
             <span data-lang="en" hidden>Colombia presets: IDEAM · INVIAS · RAS</span>
           </span>
+          <span class="pill pill-dark">HEC-HMS · HEC-RAS 2D · Iber</span>
         </div>
         <div class="topbar-actions">
           <a class="btn btn-primary" href="#step-1">
             <span data-lang="es">Comenzar recorrido paso a paso</span>
             <span data-lang="en" hidden>Start step-by-step walkthrough</span>
           </a>
+          <a class="btn btn-ghost-light" href="#step-7">
+            <span data-lang="es">Ir a Calibración (Paso 7)</span>
+            <span data-lang="en" hidden>Jump to Calibration (Step 7)</span>
+          </a>
           <a class="btn btn-ghost-light" href="#troubleshooting">
             <span data-lang="es">Diagnóstico de fallas</span>
-            <span data-lang="en" hidden>Troubleshooting guide</span>
+            <span data-lang="en" hidden>Troubleshooting</span>
           </a>
         </div>
       </div>
 
-      <div class="hero-kpi-grid" aria-label="Indicadores reales del caso de estudio Acacías">
+      <div class="hero-kpi-grid" aria-label="Indicadores reales del caso de estudio Río Yucao">
         <div class="hero-kpi">
-          <span class="hero-kpi-label" data-lang="es">Cuenca demostrativa (Acacías)</span>
-          <span class="hero-kpi-label" data-lang="en" hidden>Case study watershed (Acacías)</span>
-          <span class="hero-kpi-val">350.41 km²</span>
-          <span class="hero-kpi-note" data-lang="es">Orden Strahler 6 · 253–1831 m s. n. m.</span>
-          <span class="hero-kpi-note" data-lang="en" hidden>Strahler order 6 · 253–1831 m a.s.l.</span>
+          <span class="hero-kpi-label" data-lang="es">Macrocuenca demostrativa (Río Yucao)</span>
+          <span class="hero-kpi-label" data-lang="en" hidden>Case study basin (Yucao River)</span>
+          <span class="hero-kpi-val">2306.59 km²</span>
+          <span class="hero-kpi-note" data-lang="es">Orden Strahler 6 · Lc = 145.2 km · MDE 10 m</span>
+          <span class="hero-kpi-note" data-lang="en" hidden>Strahler order 6 · Lc = 145.2 km · 10 m DEM</span>
         </div>
         <div class="hero-kpi">
-          <span class="hero-kpi-label" data-lang="es">Cobertura Híbrida 10 m + OSM</span>
-          <span class="hero-kpi-label" data-lang="en" hidden>10 m Hybrid + OSM Land Cover</span>
-          <span class="hero-kpi-val">CN = 72.66</span>
-          <span class="hero-kpi-note" data-lang="es">HSG C (AMC-II) · C(100) = 0.479</span>
-          <span class="hero-kpi-note" data-lang="en" hidden>HSG C (AMC-II) · C(100) = 0.479</span>
+          <span class="hero-kpi-label" data-lang="es">Cobertura 10 m, CN y Rugosidad 2D</span>
+          <span class="hero-kpi-label" data-lang="en" hidden>10 m Land Cover, CN &amp; 2D Roughness</span>
+          <span class="hero-kpi-val">CN = 59.95 · n̄ = 0.054</span>
+          <span class="hero-kpi-note" data-lang="es">HSG B (AMC-II) · C(100) = 0.475 · Ks = 18.6</span>
+          <span class="hero-kpi-note" data-lang="en" hidden>HSG B (AMC-II) · C(100) = 0.475 · Ks = 18.6</span>
         </div>
         <div class="hero-kpi">
-          <span class="hero-kpi-label" data-lang="es">Red pluviométrica post-QC</span>
-          <span class="hero-kpi-label" data-lang="en" hidden>Post-QC rain-gauge network</span>
-          <span class="hero-kpi-val">6 / 7 (18 yr)</span>
-          <span class="hero-kpi-note" data-lang="es">P24h(100) = 195.4 mm · FRA = 0.935</span>
-          <span class="hero-kpi-note" data-lang="en" hidden>P24h(100) = 195.4 mm · ARF = 0.935</span>
+          <span class="hero-kpi-label" data-lang="es">Red IDEAM post-QC e Isoyetas TPS</span>
+          <span class="hero-kpi-label" data-lang="en" hidden>Post-QC IDEAM Network &amp; TPS Isohyets</span>
+          <span class="hero-kpi-val">5 / 7 (17 yr)</span>
+          <span class="hero-kpi-note" data-lang="es">P24h(100) = 151.22 mm · FRA = 0.9124</span>
+          <span class="hero-kpi-note" data-lang="en" hidden>P24h(100) = 151.22 mm · ARF = 0.9124</span>
         </div>
         <div class="hero-kpi">
-          <span class="hero-kpi-label" data-lang="es">Caudal de diseño adoptado</span>
-          <span class="hero-kpi-label" data-lang="en" hidden>Adopted design discharge</span>
-          <span class="hero-kpi-val">Q100 = 421.1 m³/s</span>
-          <span class="hero-kpi-note" data-lang="es">HU Clark MDE (82.0/100) · Vol = 71.38 hm³</span>
-          <span class="hero-kpi-note" data-lang="en" hidden>DEM Clark IUH (82.0/100) · Vol = 71.38 hm³</span>
+          <span class="hero-kpi-label" data-lang="es">HU Clark Calibrado vs. Est. 35127020</span>
+          <span class="hero-kpi-label" data-lang="en" hidden>Calibrated Clark IUH vs. Gauge 35127020</span>
+          <span class="hero-kpi-val">Q100 = 539.7 m³/s</span>
+          <span class="hero-kpi-note" data-lang="es">Obs. 515.1 [432–613] · KGE = 0.909 · NSE = 0.977</span>
+          <span class="hero-kpi-note" data-lang="en" hidden>Obs. 515.1 [432–613] · KGE = 0.909 · NSE = 0.977</span>
         </div>
       </div>
     </div>
@@ -126,29 +131,30 @@
     <!-- Sticky Navigation Rail -->
     <aside class="toc-rail" id="tocRail" aria-label="Navegación del manual">
       <p class="toc-heading">
-        <span data-lang="es">Recorrido técnico</span>
-        <span data-lang="en" hidden>Technical walkthrough</span>
+        <span data-lang="es">Recorrido técnico v1.2</span>
+        <span data-lang="en" hidden>Technical walkthrough v1.2</span>
       </p>
       <ul class="toc-list">
-        <li><a class="toc-link is-active" href="#pipeline"><span class="toc-num">00</span><span data-lang="es">Arquitectura del flujo</span><span data-lang="en" hidden>Workflow architecture</span></a></li>
+        <li><a class="toc-link is-active" href="#pipeline"><span class="toc-num">00</span><span data-lang="es">Arquitectura, Sesión y DAG</span><span data-lang="en" hidden>Architecture, Session &amp; DAG</span></a></li>
         <li><a class="toc-link" href="#step-0"><span class="toc-num">PR</span><span data-lang="es">Requisitos y CRS métrico</span><span data-lang="en" hidden>Prerequisites &amp; metric CRS</span></a></li>
         <li><a class="toc-link" href="#step-1"><span class="toc-num">01</span><span data-lang="es">Red Hídrica y Relieve</span><span data-lang="en" hidden>Drainage Network &amp; Relief</span></a></li>
         <li><a class="toc-link" href="#step-2"><span class="toc-num">02</span><span data-lang="es">Delimitación de Cuenca</span><span data-lang="en" hidden>Watershed Delineation</span></a></li>
-        <li><a class="toc-link" href="#step-3"><span class="toc-num">03</span><span data-lang="es">Cobertura, CN y C(Tr)</span><span data-lang="en" hidden>Land Cover, CN &amp; C(Tr)</span></a></li>
+        <li><a class="toc-link" href="#step-3"><span class="toc-num">03</span><span data-lang="es">Cobertura, CN y Rugosidad 2D</span><span data-lang="en" hidden>Cover, CN &amp; 2D Roughness</span></a></li>
         <li><a class="toc-link" href="#step-4"><span class="toc-num">04</span><span data-lang="es">Morfometría, S–A y Urbano</span><span data-lang="en" hidden>Morphometry, S–A &amp; Urban</span></a></li>
         <li><a class="toc-link" href="#step-5"><span class="toc-num">05</span><span data-lang="es">Estaciones, QA/QC e IDF</span><span data-lang="en" hidden>Stations, QA/QC &amp; IDF</span></a></li>
-        <li><a class="toc-link" href="#step-6"><span class="toc-num">06</span><span data-lang="es">Caudales e Hidrogramas</span><span data-lang="en" hidden>Design Floods &amp; Hydrographs</span></a></li>
+        <li><a class="toc-link" href="#step-6"><span class="toc-num">06</span><span data-lang="es">Caudales y Semi-distribuido</span><span data-lang="en" hidden>Floods &amp; Semi-Distributed</span></a></li>
+        <li><a class="toc-link" href="#step-7"><span class="toc-num">07</span><span data-lang="es">Calibración Hidrométrica</span><span data-lang="en" hidden>Hydrometric Calibration</span></a></li>
         <li><a class="toc-link" href="#troubleshooting"><span class="toc-num">FX</span><span data-lang="es">Fallas, causas y soluciones</span><span data-lang="en" hidden>Troubleshooting matrix</span></a></li>
         <li><a class="toc-link" href="#references"><span class="toc-num">RF</span><span data-lang="es">Referencias verificadas</span><span data-lang="en" hidden>Verified references</span></a></li>
       </ul>
       <hr class="toc-divider">
       <p class="toc-study-meta" data-lang="es">
         <strong>Autoría:</strong> Ing. Edison Osvaldo Olaya Cortés · Ingeniero Químico, Esp. en Ingeniería Hidráulica y Ambiental.<br>
-        <strong>Caso real:</strong> DEM_30M.tif (EPSG:9377) + descargaDhime.csv (7 estaciones).
+        <strong>Caso real:</strong> Río Yucao · DEM_YUCAO.tif (10 m, EPSG:9377) + 5 pluviómetros IDEAM + aforos 35127020 (41 años).
       </p>
       <p class="toc-study-meta" data-lang="en" hidden>
         <strong>Author:</strong> Edison Osvaldo Olaya Cortés · Chemical Engineer, Specialist in Hydraulic &amp; Environmental Engineering.<br>
-        <strong>Real dataset:</strong> DEM_30M.tif (EPSG:9377) + descargaDhime.csv (7 gauges).
+        <strong>Real dataset:</strong> Yucao River · DEM_YUCAO.tif (10 m, EPSG:9377) + 5 IDEAM rain gauges + 35127020 flow gauge (41 yr).
       </p>
     </aside>
 
@@ -156,7 +162,7 @@
     <main class="content" id="mainContent">
 
       <!-- ================================================================
-           00. INTERACTIVE PIPELINE OVERVIEW
+           00. INTERACTIVE 7-STEP PIPELINE, SESSION RECOVERY & DAG TRACKING
            ================================================================ -->
       <section class="step-section" id="pipeline">
         <div class="step-header">
@@ -164,83 +170,109 @@
             <span class="step-badge">00</span>
             <div>
               <h2>
-                <span data-lang="es">Arquitectura interactiva del flujo hidrológico</span>
-                <span data-lang="en" hidden>Interactive hydrological workflow architecture</span>
+                <span data-lang="es">Arquitectura del flujo en 7 pasos, recuperación de sesión y control DAG</span>
+                <span data-lang="en" hidden>7-Step Workflow Architecture, Session Recovery &amp; DAG Tracking</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Haz clic en cualquier paso para inspeccionar entradas, capas generadas y transferencia automática de parámetros.</p>
-              <p class="step-subtitle" data-lang="en" hidden>Click any step to inspect exact inputs, generated layers, and automatic parameter hand-off.</p>
+              <p class="step-subtitle" data-lang="es">Haz clic en cualquier nodo para inspeccionar sus entradas, salidas persistentes y rol en el caso real del Río Yucao.</p>
+              <p class="step-subtitle" data-lang="en" hidden>Click any node to inspect its inputs, persisted outputs, and role in the real Yucao River case study.</p>
             </div>
           </div>
-          <span class="pill pill-info">estudio.json + resultados.json</span>
+          <span class="pill pill-emerald">
+            <span data-lang="es">Persistencia automática · estudio.json</span>
+            <span data-lang="en" hidden>Auto-persisted · estudio.json</span>
+          </span>
         </div>
 
-        <p class="prose" data-lang="es">
-          HydroTorrens organiza cada proyecto en una carpeta persistente (<code>red/</code> compartida para el MDE completo y <code>cuencas/&lt;slug&gt;/</code> por cada cuenca delimitada). De este modo puedes delimitar múltiples subcuencas sobre un mismo MDE sin recalcular el relleno de depresiones, y cambiar entre ellas desde el selector superior de la interfaz.
-        </p>
-        <p class="prose" data-lang="en" hidden>
-          HydroTorrens structures every study in a persistent folder (shared <code>red/</code> outputs for the full DEM and isolated <code>cuencas/&lt;slug&gt;/</code> folders per watershed). This allows delineating multiple sub-basins on the same DEM without recomputing depression filling, switching cleanly from the top basin bar.
-        </p>
-
-        <div class="pipeline-grid" role="group" aria-label="Selector interactivo de pasos">
+        <div class="pipeline-grid" role="group" aria-label="Flujo interactivo de 7 pasos">
           <button type="button" class="pipe-node is-selected" aria-pressed="true">
             <span class="pipe-node-step">01</span>
             <span class="pipe-node-title" data-lang="es">Red Hídrica</span>
             <span class="pipe-node-title" data-lang="en" hidden>Drainage Net</span>
-            <span class="pipe-node-io">DEM → D8</span>
+            <span class="pipe-node-io">MDE → Strahler</span>
           </button>
           <button type="button" class="pipe-node" aria-pressed="false">
             <span class="pipe-node-step">02</span>
             <span class="pipe-node-title" data-lang="es">Cuenca</span>
             <span class="pipe-node-title" data-lang="en" hidden>Watershed</span>
-            <span class="pipe-node-io">Snap → SHP</span>
+            <span class="pipe-node-io">2306.59 km²</span>
           </button>
           <button type="button" class="pipe-node" aria-pressed="false">
             <span class="pipe-node-step">03</span>
-            <span class="pipe-node-title" data-lang="es">Cobertura</span>
-            <span class="pipe-node-title" data-lang="en" hidden>Land Cover</span>
-            <span class="pipe-node-io">CLC → CN, C</span>
+            <span class="pipe-node-title" data-lang="es">CN + Manning</span>
+            <span class="pipe-node-title" data-lang="en" hidden>CN + Manning</span>
+            <span class="pipe-node-io">59.95 · 0.054</span>
           </button>
           <button type="button" class="pipe-node" aria-pressed="false">
             <span class="pipe-node-step">04</span>
             <span class="pipe-node-title" data-lang="es">Morfometría</span>
             <span class="pipe-node-title" data-lang="en" hidden>Morphometry</span>
-            <span class="pipe-node-io">55 p. + Tc</span>
+            <span class="pipe-node-io">Tc = 3868 min</span>
           </button>
           <button type="button" class="pipe-node" aria-pressed="false">
             <span class="pipe-node-step">05</span>
-            <span class="pipe-node-title" data-lang="es">Hidrología</span>
-            <span class="pipe-node-title" data-lang="en" hidden>Hydrology</span>
-            <span class="pipe-node-io">AMS → IDF</span>
+            <span class="pipe-node-title" data-lang="es">QA/QC e IDF</span>
+            <span class="pipe-node-title" data-lang="en" hidden>QA/QC &amp; IDF</span>
+            <span class="pipe-node-io">151.2 mm (TPS)</span>
           </button>
           <button type="button" class="pipe-node" aria-pressed="false">
             <span class="pipe-node-step">06</span>
-            <span class="pipe-node-title" data-lang="es">Caudales</span>
-            <span class="pipe-node-title" data-lang="en" hidden>Floods</span>
-            <span class="pipe-node-io">IDF → Q(t)</span>
+            <span class="pipe-node-title" data-lang="es">Caudales / HMS</span>
+            <span class="pipe-node-title" data-lang="en" hidden>Floods / HMS</span>
+            <span class="pipe-node-io">539.7 m³/s</span>
+          </button>
+          <button type="button" class="pipe-node pipe-node-opt" aria-pressed="false">
+            <span class="pipe-node-step">07*</span>
+            <span class="pipe-node-title" data-lang="es">Calibración</span>
+            <span class="pipe-node-title" data-lang="en" hidden>Calibration</span>
+            <span class="pipe-node-io">KGE = 0.909</span>
           </button>
         </div>
 
         <div class="pipe-detail" aria-live="polite">
           <div class="pipe-detail-col">
-            <h4 data-lang="es">Entradas requeridas</h4>
-            <h4 data-lang="en" hidden>Required inputs</h4>
-            <p id="pipeDetailInputs">DEM_30M.tif (EPSG:9377, 30.8 m)</p>
+            <h4 data-lang="es">Entradas clave</h4>
+            <h4 data-lang="en" hidden>Key inputs</h4>
+            <p id="pipeDetailInputs"></p>
           </div>
           <div class="pipe-detail-col">
-            <h4 data-lang="es">Productos generados</h4>
-            <h4 data-lang="en" hidden>Generated outputs</h4>
-            <p id="pipeDetailOutputs">dem_filled.tif, red_drenaje.shp, flow_accumulation.tif, strahler_order.tif, pendientes_pct.tif</p>
+            <h4 data-lang="es">Productos generados en disco</h4>
+            <h4 data-lang="en" hidden>Persisted outputs</h4>
+            <p id="pipeDetailOutputs"></p>
           </div>
           <div class="pipe-detail-col">
-            <h4 data-lang="es">Qué ocurre en el caso Acacías</h4>
-            <h4 data-lang="en" hidden>What happens in Acacías</h4>
+            <h4 data-lang="es">Qué ocurre en el Río Yucao</h4>
+            <h4 data-lang="en" hidden>What happens in Yucao River</h4>
             <p id="pipeDetailSummary"></p>
+          </div>
+        </div>
+
+        <p class="prose" data-lang="es">
+          <strong>Recuperación automática de sesión e invalidación selectiva por dependencias (DAG):</strong> HydroTorrens guarda tu avance real en disco (<code>estudio.json</code> y <code>cuencas/&lt;slug&gt;/resultados.json</code>). Al reabrir QGIS o reinstalar el plugin, detecta automáticamente el estudio activo a partir de las capas cargadas y muestra <strong>7 píldoras interactivas</strong> en la barra superior. Los <strong>Pasos 3, 4 y 5 son independientes entre sí</strong>: si te devuelves al Paso 3 para cambiar el Grupo Hidrológico de Suelo (p. ej. de HSG C a HSG B), el plugin <em>no borra</em> tus Pasos 4 y 5, sincroniza automáticamente el nuevo <code>CN</code> en el Paso 6 y sus subcuencas, y marca en ámbar únicamente los pasos dependientes (<code>6. Caudales — Recalcular</code>, <code>7. Calibración — Recalcular</code>). Si re-delimitas el Paso 2 con otro punto de cierre, reinicia limpiamente los Pasos 3–7 preservando intacta la Red Hídrica del Paso 1.
+        </p>
+        <p class="prose" data-lang="en" hidden>
+          <strong>Automatic session recovery &amp; selective DAG dependency invalidation:</strong> HydroTorrens persists your real progress on disk (<code>estudio.json</code> and <code>cuencas/&lt;slug&gt;/resultados.json</code>). When reopening QGIS or reinstalling the plugin, it automatically discovers the active study from loaded layers and displays <strong>7 clickable progress pills</strong> in the top bar. <strong>Steps 3, 4, and 5 are independent parallel siblings</strong>: if you return to Step 3 to change the Hydrologic Soil Group (e.g. HSG C to HSG B), the plugin preserves Steps 4 and 5 untouched, auto-syncs the new <code>CN</code> into Step 6 and its subbasins, and flags only downstream dependent steps in amber (<code>6. Floods — Recalculate</code>, <code>7. Calibration — Recalculate</code>). Re-delineating Step 2 cleanly resets Steps 3–7 while keeping the Step 1 drainage network intact.
+        </p>
+
+        <div class="dag-legend" aria-label="Leyenda de estados de la barra de progreso">
+          <span class="pill pill-emerald"><span data-lang="es">Completado</span><span data-lang="en" hidden>Completed</span></span>
+          <span class="pill pill-info"><span data-lang="es">Siguiente paso pendiente</span><span data-lang="en" hidden>Next pending step</span></span>
+          <span class="pill pill-warn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span data-lang="es">Recalcular (cambio en paso previo)</span><span data-lang="en" hidden>Recalculate (upstream change)</span></span>
+          <span class="pill"><span data-lang="es">7. Calibración (opcional)</span><span data-lang="en" hidden>7. Calibration (optional)</span></span>
+          <span class="pill pill-emerald"><span data-lang="es">Generar Informes HTML (selector unificado)</span><span data-lang="en" hidden>Generate HTML Reports (unified hub)</span></span>
+        </div>
+
+        <div class="callout callout-info">
+          <div data-lang="es">
+            <strong>Alcance geográfico e Informes HTML5:</strong> los <strong>Pasos 1, 2, 3 (Híbrido 10 m + OSM / vectorial propia), 4, 6 y 7</strong> funcionan en cualquier cuenca del mundo con un MDE proyectado en metros. El botón verde <strong>Generar Informes HTML (N listos)</strong> en la barra superior detecta los módulos completados, permite elegir el estilo cartográfico (<em>Consultoría Moderna</em>, <em>Académico Q1</em> o <em>Normativo IGAC/ANLA</em>) y desmarca preventivamente cualquier informe con estado ámbar <code>Recalcular</code> para evitar mezclar resultados desactualizados.
+          </div>
+          <div data-lang="en" hidden>
+            <strong>Geographic scope &amp; HTML5 Reports hub:</strong> <strong>Steps 1, 2, 3 (10 m Hybrid + OSM / custom vector), 4, 6, and 7</strong> work globally on any watershed with a metric projected DEM. The emerald <strong>Generate HTML Reports (N ready)</strong> button in the top bar detects completed modules, lets you choose your cartographic plate style (<em>Modern Consultancy</em>, <em>Academic Q1</em>, or <em>Normative IGAC/ANLA</em>), and automatically unchecks any amber <code>Recalculate</code> outdated report to prevent inconsistent deliverables.
           </div>
         </div>
       </section>
 
       <!-- ================================================================
-           PR. PREREQUISITES, CRS & GLOBAL SCOPE
+           PREREQUISITES & METRIC CRS
            ================================================================ -->
       <section class="step-section" id="step-0">
         <div class="step-header">
@@ -248,40 +280,38 @@
             <span class="step-badge">PR</span>
             <div>
               <h2>
-                <span data-lang="es">Requisitos previos, Sistema de Referencia (CRS) y alcance geográfico</span>
-                <span data-lang="en" hidden>Prerequisites, Coordinate Reference System (CRS) &amp; geographic scope</span>
+                <span data-lang="es">Requisitos previos, instalación y proyección métrica del MDE</span>
+                <span data-lang="en" hidden>Prerequisites, Installation &amp; Metric DEM Projection</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Verifica estos cuatro requisitos antes de ejecutar el Paso 1 para evitar el 90 % de los errores iniciales.</p>
-              <p class="step-subtitle" data-lang="en" hidden>Check these four requirements before running Step 1 to prevent 90% of startup errors.</p>
+              <p class="step-subtitle" data-lang="es">Lista de verificación antes de correr tu primer estudio en QGIS 4.</p>
+              <p class="step-subtitle" data-lang="en" hidden>Pre-flight checklist before running your first watershed study in QGIS 4.</p>
             </div>
           </div>
         </div>
 
-        <ol class="step-list" data-lang="es">
-          <li><strong>QGIS 4.0 o superior (Qt6 / Python 3.12):</strong> instala HydroTorrens desde <em>Complementos → Administrar e instalar complementos</em> (o mediante <em>Instalar a partir de ZIP</em>).</li>
-          <li><strong>Proveedor SAGA NextGen activo:</strong> los algoritmos hidrológicos del Paso 1 y 2 usan <code>sagang</code> (<em>Fill Sinks</em>, <em>Flow Accumulation</em>, <em>Channel Network</em> y <em>Upslope Area</em>). Verifica que esté habilitado en <em>Configuración → Opciones → Procesos → Proveedores</em>.</li>
-          <li><strong>MDE en CRS proyectado métrico (obligatorio):</strong> nunca ejecutes el flujo con un MDE en coordenadas geográficas (<code>EPSG:4326</code>, grados). Reproyecta antes con <em>Ráster → Proyecciones → Combar (Reproyectar)</em> a un sistema en metros (en Colombia: <code>EPSG:9377</code> MAGNA-SIRGAS Origen Nacional; en otros países: zona UTM local).</li>
-          <li><strong>Carpeta de salida sin tildes excesivas ni rutas bloqueadas:</strong> definir una carpeta persistente en el Paso 1 permite reabrir el estudio completo más adelante y evita que el sistema borre temporales.</li>
-        </ol>
-
-        <ol class="step-list" data-lang="en" hidden>
-          <li><strong>QGIS 4.0 or newer (Qt6 / Python 3.12):</strong> install HydroTorrens via <em>Plugins → Manage and Install Plugins</em> (or <em>Install from ZIP</em>).</li>
-          <li><strong>SAGA NextGen provider enabled:</strong> Steps 1 and 2 execute <code>sagang</code> tools (<em>Fill Sinks</em>, <em>Flow Accumulation</em>, <em>Channel Network</em>, and <em>Upslope Area</em>). Confirm it is enabled under <em>Settings → Options → Processing → Providers</em>.</li>
-          <li><strong>DEM in a projected metric CRS (mandatory):</strong> never run terrain hydrology on geographic degrees (<code>EPSG:4326</code>). Reproject first via <em>Raster → Projections → Warp (Reproject)</em> into meters (e.g., local UTM zone or <code>EPSG:9377</code> in Colombia).</li>
-          <li><strong>Persistent output folder:</strong> setting an output folder in Step 1 saves <code>estudio.json</code> and <code>resultados.json</code> so you can resume your analysis across QGIS sessions.</li>
-        </ol>
-
-        <div class="callout callout-info">
-          <svg class="callout-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-          <div>
-            <p data-lang="es">
-              <strong>Alcance internacional vs. presets Colombia:</strong> Los <strong>Pasos 1, 2, 3 (Híbrido ESA WorldCover 10 m + OSM o capa vectorial propia), 4 y 6 (Hidrogramas Unitarios)</strong> operan en <strong>cualquier país del mundo</strong> sobre cualquier MDE proyectado. En los Pasos 5 y 6 se incluyen además integraciones específicas para Colombia (Catálogo Nacional de Estaciones IDEAM, series DHIME, regiones IDF INVIAS R1–R4 y criterios RAS Res. 0330/2017), pero cualquier usuario internacional puede importar sus propias series diarias en CSV/XLSX siguiendo el formato documentado en el Paso 5.
-            </p>
-            <p data-lang="en" hidden>
-              <strong>Global applicability vs. Colombia presets:</strong> <strong>Steps 1, 2, 3 (ESA WorldCover 10 m + OSM Hybrid or custom vector), 4, and 6 (Unit Hydrographs)</strong> operate <strong>worldwide</strong> on any projected DEM. Steps 5 and 6 additionally provide Colombia-specific presets (IDEAM National Station Catalog, DHIME series, INVIAS R1–R4 IDF regions, and RAS Res. 0330/2017 criteria), while international users can import their own daily rainfall CSV/XLSX tables using the column schema documented in Step 5.
-            </p>
-          </div>
-        </div>
+        <ul class="checklist">
+          <li>
+            <span class="check-dot" aria-hidden="true">1</span>
+            <div>
+              <span data-lang="es"><strong>QGIS 4.0+ (Qt6) y SAGA NextGen:</strong> instala el complemento <em>Processing Saga NextGen Provider</em> desde el Administrador de Complementos y verifica la ruta a <code>saga_cmd.exe</code> en <em>Configuración → Opciones → Procesos → Proveedores → SAGANG</em>.</span>
+              <span data-lang="en" hidden><strong>QGIS 4.0+ (Qt6) &amp; SAGA NextGen:</strong> install <em>Processing Saga NextGen Provider</em> from Plugin Manager and verify the path to <code>saga_cmd.exe</code> under <em>Settings → Options → Processing → Providers → SAGANG</em>.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-dot" aria-hidden="true">2</span>
+            <div>
+              <span data-lang="es"><strong>MDE en CRS proyectado en metros (obligatorio):</strong> reproyecta siempre tu MDE si viene en <code>EPSG:4326</code> (grados). En el caso real del Río Yucao se emplea <code>DEM_YUCAO.tif</code> a <code>10.0 m</code> de resolución en <code>EPSG:9377</code> (MAGNA-SIRGAS / Origen-Nacional).</span>
+              <span data-lang="en" hidden><strong>Metric projected DEM (mandatory):</strong> always reproject your DEM if it arrives in geographic degrees (<code>EPSG:4326</code>). The Yucao River case study uses <code>DEM_YUCAO.tif</code> at <code>10.0 m</code> resolution in <code>EPSG:9377</code> (MAGNA-SIRGAS / Origen-Nacional).</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-dot" aria-hidden="true">3</span>
+            <div>
+              <span data-lang="es"><strong>Carpeta de salida y sincronización en nube:</strong> define una carpeta limpia para tu estudio (p. ej. <code>.../YUCAO/GIS/OUTPUTS</code>). HydroTorrens v1.2 incluye protección contra bloqueos temporales de Windows/Google Drive al sobrescribir shapefiles, pero trabajar en disco local acelera los procesos SAGA y GDAL.</span>
+              <span data-lang="en" hidden><strong>Output folder &amp; cloud-sync tip:</strong> select a clean study directory (e.g. <code>.../YUCAO/GIS/OUTPUTS</code>). HydroTorrens v1.2 includes automatic lock-resilient shapefile writing for Windows/Google Drive, though local SSD paths run SAGA and GDAL noticeably faster.</span>
+            </div>
+          </li>
+        </ul>
       </section>
 
       <!-- ================================================================
@@ -293,54 +323,28 @@
             <span class="step-badge">01</span>
             <div>
               <h2>
-                <span data-lang="es">Paso 1 — Corrección del MDE, Relieve y Red Hídrica</span>
-                <span data-lang="en" hidden>Step 1 — DEM Conditioning, Relief &amp; Drainage Network</span>
+                <span data-lang="es">Paso 1 — Acondicionamiento del MDE, Red Hídrica y Relieve</span>
+                <span data-lang="en" hidden>Step 1 — DEM Conditioning, Drainage Network &amp; Shaded Relief</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Elimina depresiones espurias, calcula direcciones de flujo D8, extrae la red Strahler y suaviza el trazado sin perder topología.</p>
-              <p class="step-subtitle" data-lang="en" hidden>Removes spurious sinks, computes D8 flow routing, extracts the Strahler network, and smooths channels without breaking topology.</p>
+              <p class="step-subtitle" data-lang="es">Relleno de depresiones (Wang &amp; Liu), acumulación de flujo, jerarquía de Strahler y suavizado Chaikin topológico.</p>
+              <p class="step-subtitle" data-lang="en" hidden>Depression filling (Wang &amp; Liu), flow accumulation, Strahler stream ordering, and topology-preserving Chaikin smoothing.</p>
             </div>
           </div>
-          <span class="pill pill-ok">DEM_30M.tif · 30.8 m</span>
+          <span class="pill pill-info">MDE 10 m · EPSG:9377</span>
         </div>
 
         <p class="prose" data-lang="es">
-          Carga tu MDE proyectado en QGIS (<code>DEM_30M.tif</code>, <code>3303 × 1368</code> píxeles, <code>30.81 m</code>, <code>EPSG:9377</code>) y selecciona la carpeta de salida. HydroTorrens ejecuta <strong>Fill Sinks de Wang &amp; Liu (2006)</strong> conservando una pendiente mínima de <code>0.01°</code> para garantizar drenaje continuo hasta el borde del ráster, hornea un relieve RGB sombreado (<em>Terrain + Hillshade</em>) y deriva la red hídrica jerarquizada por orden de <strong>Strahler (1952)</strong>.
+          En el Paso 1 cargas tu MDE proyectado y eliges la carpeta de estudio. HydroTorrens aplica <strong>Fill Sinks (Wang &amp; Liu, 2006)</strong> con pendiente mínima de drenaje (<code>0.01°</code>) para asegurar conectividad continua sin artefactos planos, calcula pendientes porcentuales IGAC sobre el MDE original, hornea una capa única de relieve realista RGBA, deriva la acumulación de flujo y extrae la red de drenaje jerarquizada por <strong>orden de Strahler</strong>. Sobre los tramos vectoriales aplica <strong>suavizado Chaikin topológico</strong> (2 iteraciones, tope de desplazamiento <code>Δ ≤ 7.5 m</code>) preservando exactamente las coordenadas de todas las confluencias.
         </p>
         <p class="prose" data-lang="en" hidden>
-          Load your projected DEM into QGIS (<code>DEM_30M.tif</code>, <code>3303 × 1368</code> pixels, <code>30.81 m</code>, <code>EPSG:9377</code>) and choose an output folder. HydroTorrens runs <strong>Wang &amp; Liu (2006) Fill Sinks</strong> preserving a <code>0.01°</code> minimum slope to ensure continuous drainage, bakes an RGB shaded relief layer, and derives the <strong>Strahler (1952)</strong> ordered drainage network.
+          In Step 1 you select your projected DEM and study folder. HydroTorrens runs <strong>Fill Sinks (Wang &amp; Liu, 2006)</strong> with a minimum slope (<code>0.01°</code>) to guarantee uninterrupted flow routing, computes percent slopes on the original DEM, bakes a single RGBA shaded-relief layer, derives flow accumulation, and extracts the <strong>Strahler-ordered drainage network</strong>. Vector reaches receive <strong>topology-preserving Chaikin smoothing</strong> (2 iterations, max displacement <code>Δ ≤ 7.5 m</code>) while locking every confluence node coordinate.
         </p>
 
-        <h3>
-          <span data-lang="es">Selector interactivo: Umbral Strahler recomendado según resolución del MDE</span>
-          <span data-lang="en" hidden>Interactive selector: Recommended Strahler threshold by DEM resolution</span>
-        </h3>
-        <div data-switcher>
-          <div class="switcher-bar" role="tablist">
-            <button type="button" class="switch-btn is-active" role="tab" aria-selected="true" data-target="dem-30m">
-              <span data-lang="es">MDE 20–30 m (SRTM / Copernicus — Caso Acacías)</span>
-              <span data-lang="en" hidden>20–30 m DEM (SRTM / Copernicus — Acacías Case)</span>
-            </button>
-            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="dem-12m">
-              <span data-lang="es">MDE 5–12.5 m (ALOS PALSAR / Cartografía 1:25k)</span>
-              <span data-lang="en" hidden>5–12.5 m DEM (ALOS PALSAR / 1:25k)</span>
-            </button>
-            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="dem-1m">
-              <span data-lang="es">MDE fino 0.5–3 m (LiDAR / Fotogrametría Dron)</span>
-              <span data-lang="en" hidden>Fine 0.5–3 m DEM (LiDAR / UAV Photogrammetry)</span>
-            </button>
-          </div>
-          <div class="switch-panel" id="dem-30m" role="tabpanel">
-            <p class="prose" data-lang="es"><strong>Umbral sugerido: 4 (usado en Acacías).</strong> Con píxel de 30.8 m, el umbral 4 produce una red equilibrada de orden Strahler 6 (<code>1,536</code> tramos continuos, <code>Dd = 3.23 km/km²</code>) sin ruido excesivo en cabeceras. Mantén <strong>D8</strong> y suavizado Chaikin en <strong>Moderado (2 iteraciones)</strong> para eliminar el zigzag ortogonal acotando la desviación a ≤ 0.75 píxeles.</p>
-            <p class="prose" data-lang="en" hidden><strong>Suggested threshold: 4 (used in Acacías).</strong> At 30.8 m pixel size, threshold 4 yields a balanced Strahler order-6 network (<code>1,536</code> continuous streams, <code>Dd = 3.23 km/km²</code>) without noisy headwater spurs. Keep <strong>D8</strong> and Chaikin smoothing at <strong>Moderate (2 iterations)</strong> to remove orthogonal stair-stepping while keeping deviation ≤ 0.75 pixels.</p>
-          </div>
-          <div class="switch-panel" id="dem-12m" role="tabpanel" hidden>
-            <p class="prose" data-lang="es"><strong>Umbral sugerido: 5 a 6.</strong> Al aumentar la resolución (celdas de ~150 m²), un umbral bajo genera miles de drenajes efímeros en laderas. HydroTorrens sugiere automáticamente el umbral al seleccionar la capa MDE.</p>
-            <p class="prose" data-lang="en" hidden><strong>Suggested threshold: 5 to 6.</strong> At higher pixel resolution (~150 m² cells), low thresholds generate thousands of artificial hillslope rills. HydroTorrens automatically recommends a threshold as soon as you select the DEM layer.</p>
-          </div>
-          <div class="switch-panel" id="dem-1m" role="tabpanel" hidden>
-            <p class="prose" data-lang="es"><strong>Umbral sugerido: 7 (o superior).</strong> En MDEs LiDAR/dron de 1 m, cada píxel cubre 1 m² y un umbral de 4 sobre-extrae surcos y bordillos viales (<code>Dd &gt; 15 km/km²</code>). Si el MDE ya fue acondicionado en Whitebox o ArcGIS, desmarca <em>Aplicar Fill Sinks</em> para ahorrar tiempo de cómputo.</p>
-            <p class="prose" data-lang="en" hidden><strong>Suggested threshold: 7 (or higher).</strong> On 1 m LiDAR/UAV DEMs, each cell is 1 m² and threshold 4 over-extracts road gutters and rills (<code>Dd &gt; 15 km/km²</code>). If your DEM was already conditioned in Whitebox or ArcGIS, uncheck <em>Apply Fill Sinks</em> to save processing time.</p>
-          </div>
+        <div class="kpi-strip">
+          <div class="kpi-box"><span class="kpi-lbl" data-lang="es">Rango elevación MDE</span><span class="kpi-lbl" data-lang="en" hidden>DEM elevation range</span><span class="kpi-val">140.4–294.7 m</span></div>
+          <div class="kpi-box"><span class="kpi-lbl" data-lang="es">Celdas rellenas (Fill Sinks)</span><span class="kpi-lbl" data-lang="en" hidden>Filled cells (Fill Sinks)</span><span class="kpi-val">7.65 %</span></div>
+          <div class="kpi-box"><span class="kpi-lbl" data-lang="es">Tramos extraídos (MDE)</span><span class="kpi-lbl" data-lang="en" hidden>Extracted links (DEM)</span><span class="kpi-val">28 599</span></div>
+          <div class="kpi-box"><span class="kpi-lbl" data-lang="es">Longitud suavizada</span><span class="kpi-lbl" data-lang="en" hidden>Smoothed total length</span><span class="kpi-val">10 928 km</span></div>
         </div>
 
         <div class="media-grid">
@@ -349,17 +353,17 @@
               <img src="assets/img/ui_step1.png" data-src-es="assets/img/ui_step1.png" data-src-en="assets/img/ui_step1_en.png" alt="Interfaz Qt6 de HydroTorrens — Pestaña 1 Red Hídrica" loading="lazy">
             </button>
             <figcaption>
-              <span data-lang="es"><strong>Interfaz Paso 1:</strong> configuración de Fill Sinks (Wang &amp; Liu, 0.01°), relieve RGB, flujo D8, umbral Strahler = 4 y suavizado Chaikin topológico.</span>
-              <span data-lang="en" hidden><strong>Step 1 Interface:</strong> Wang &amp; Liu Fill Sinks (0.01°), RGB shaded relief, D8 flow routing, Strahler threshold = 4, and topology-preserving Chaikin smoothing.</span>
+              <span data-lang="es"><strong>Interfaz Paso 1:</strong> selección del MDE proyectado, carpeta de estudio, método de flujo y umbral adaptativo de Strahler.</span>
+              <span data-lang="en" hidden><strong>Step 1 Interface:</strong> projected DEM selector, study folder, flow accumulation method, and adaptive Strahler threshold.</span>
             </figcaption>
           </figure>
           <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 1A de Relieve y Red Hídrica Acacías">
-              <img src="assets/img/map_1a_relief_network.jpg" alt="Mapa 1A — Relieve topográfico, red hídrica Strahler orden 6 y cauce principal de Acacías" loading="lazy">
+            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 1A Relieve y Red Hídrica del Río Yucao">
+              <img src="assets/img/map_1a_relief_network.jpg" alt="Mapa 1A — Relieve topográfico, divisoria, red Strahler y cauce principal del Río Yucao" loading="lazy">
             </button>
             <figcaption>
-              <span data-lang="es"><strong>Resultado real (Mapa 1A — Acacías):</strong> relieve topográfico, divisoria de 350.41 km², red jerarquizada Strahler orden 6 y cauce principal renderizados con QgsPrintLayout (EPSG:9377).</span>
-              <span data-lang="en" hidden><strong>Real output (Map 1A — Acacías):</strong> topographic relief, 350.41 km² divide, Strahler order-6 drainage network, and main channel rendered natively with QgsPrintLayout (EPSG:9377).</span>
+              <span data-lang="es"><strong>Mapa 1A (Río Yucao, 400 DPI):</strong> relieve RGBA horneado, red jerarquizada hasta orden Strahler 6 y cauce principal meándrico (<code>145.23 km</code>).</span>
+              <span data-lang="en" hidden><strong>Map 1A (Yucao River, 400 DPI):</strong> baked RGBA shaded relief, Strahler order-6 drainage network, and meandering main channel (<code>145.23 km</code>).</span>
             </figcaption>
           </figure>
         </div>
@@ -374,51 +378,29 @@
             <span class="step-badge">02</span>
             <div>
               <h2>
-                <span data-lang="es">Paso 2 — Delimitación de Cuenca y Recorte de Pendientes</span>
-                <span data-lang="en" hidden>Step 2 — Watershed Delineation &amp; Slope Clipping</span>
+                <span data-lang="es">Paso 2 — Delimitación de Cuenca con Snap Guiado Anti-Confluencia</span>
+                <span data-lang="en" hidden>Step 2 — Watershed Delineation with Anti-Confluence Guided Snap</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Ubica el punto de cierre sobre el cauce con escudo anti-confluencia, delimita el polígono y recorta automáticamente todas las capas.</p>
-              <p class="step-subtitle" data-lang="en" hidden>Place the pour point on a stream with anti-confluence snapping, delineate the basin polygon, and clip all layers automatically.</p>
+              <p class="step-subtitle" data-lang="es">Captura precisa del punto de cierre sobre la red hídrica y extracción de la cuenca aportante D8.</p>
+              <p class="step-subtitle" data-lang="en" hidden>Accurate pour-point capture on the stream network and D8 contributing watershed extraction.</p>
             </div>
           </div>
-          <span class="pill pill-ok">A = 350.41 km²</span>
+          <span class="pill pill-emerald">A = 2306.59 km²</span>
         </div>
 
         <p class="prose" data-lang="es">
-          En el Paso 2 presiona <strong>Seleccionar en el Mapa</strong> y haz clic sobre el tramo deseado de <code>red_drenaje.shp</code>. El <strong>Snap guiado anti-confluencia</strong> engancha el clic al tramo exacto, verifica la dirección aguas arriba mediante las cotas de <code>dem_filled.tif</code> y aplica un margen de seguridad (por defecto <code>1.5 px</code>) para evitar absorber accidentalmente un río aledaño de orden mayor al hacer clic cerca de una desembocadura.
+          Haz clic en <strong>Elegir punto en el mapa</strong> sobre el puente o sección de aforo de interés (en el Río Yucao: <code>X = 5 093 524.64</code>, <code>Y = 2 037 782.00</code>, EPSG:9377). El motor de <strong>snap guiado anti-confluencia</strong> engancha tu clic al cauce exacto y retrocede el margen configurado aguas arriba si estás demasiado cerca de una confluencia de orden superior, evitando capturar accidentalmente un río vecino. Con el mismo MDE del Paso 1 puedes crear <strong>múltiples cuencas</strong> independientes dentro del estudio usando el botón <strong>＋ Nueva</strong> de la barra superior.
         </p>
         <p class="prose" data-lang="en" hidden>
-          In Step 2, click <strong>Pick on Map</strong> and click directly on the target stream in <code>red_drenaje.shp</code>. <strong>Guided anti-confluence snapping</strong> locks onto the exact reach, resolves upstream direction using <code>dem_filled.tif</code> elevations, and applies a safety margin (default <code>1.5 px</code>) to prevent accidentally capturing an adjacent higher-order river near a junction.
+          Click <strong>Pick point on map</strong> at your target bridge or gauge cross-section (Yucao River outlet: <code>X = 5,093,524.64</code>, <code>Y = 2,037,782.00</code>, EPSG:9377). The <strong>anti-confluence guided snapper</strong> locks onto the exact channel cell and steps upstream by the configured safety margin whenever a higher-order junction is nearby, preventing accidental capture of an adjacent river. From a single Step 1 DEM you can manage <strong>multiple independent watersheds</strong> in the same study using the <strong>＋ New</strong> button in the top bar.
         </p>
 
-        <div class="kpi-strip">
-          <div class="kpi-card">
-            <span class="kpi-card-label" data-lang="es">Área delimitada (A)</span>
-            <span class="kpi-card-label" data-lang="en" hidden>Delineated area (A)</span>
-            <span class="kpi-card-value">350.41 km²</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-card-label" data-lang="es">Perímetro suavizado (P)</span>
-            <span class="kpi-card-label" data-lang="en" hidden>Smoothed perimeter (P)</span>
-            <span class="kpi-card-value">169.34 km</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-card-label" data-lang="es">Desnivel topográfico (H)</span>
-            <span class="kpi-card-label" data-lang="en" hidden>Total relief (H)</span>
-            <span class="kpi-card-value">1,577.6 m</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-card-label" data-lang="es">Pendiente media (S)</span>
-            <span class="kpi-card-label" data-lang="en" hidden>Mean slope (S)</span>
-            <span class="kpi-card-value">5.23 %</span>
-          </div>
-        </div>
-
         <div class="callout callout-warn">
-          <svg class="callout-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
-          <div>
-            <p data-lang="es"><strong>¿D8 o MFD en Upslope Area?</strong> Usa siempre <strong>Determinístico 8 (D8)</strong> como método principal: garantiza coherencia del 100 % con la red de drenaje D8 del Paso 1 y evita fugas laterales hacia cuencas vecinas. El perímetro se suaviza topológicamente (tolerancia <code>0.75 px</code>) para corregir el sesgo ortogonal <code>4/π</code> de polígonos vectorizados desde ráster (en Acacías: <code>169.34 km</code> frente a <code>194.39 km</code> crudo).</p>
-            <p data-lang="en" hidden><strong>D8 or MFD for Upslope Area?</strong> Always keep <strong>Deterministic 8 (D8)</strong> as primary: it guarantees 100% consistency with the Step 1 D8 network and prevents lateral leakage into neighboring basins. Perimeter is topologically smoothed (<code>0.75 px</code> tolerance) to correct the orthogonal <code>4/π</code> raster stair-step bias (in Acacías: <code>169.34 km</code> vs. <code>194.39 km</code> raw).</p>
+          <div data-lang="es">
+            <strong>Re-delimitar una cuenca existente:</strong> si vuelves al Paso 2 y cambias el punto de cierre de una cuenca que ya tenía cálculos en los Pasos 3–7, HydroTorrens solicita confirmación y ejecuta un <strong>reinicio limpio de los Pasos 3–7</strong> (capas y resultados), asegurando consistencia geométrica sin tocar tu Red Hídrica del Paso 1.
+          </div>
+          <div data-lang="en" hidden>
+            <strong>Re-delineating an existing watershed:</strong> if you return to Step 2 and move the pour point of a basin that already has Steps 3–7 computed, HydroTorrens prompts for confirmation and performs a <strong>clean reset of Steps 3–7</strong> (layers and persisted results), guaranteeing geometric consistency while keeping Step 1 intact.
           </div>
         </div>
 
@@ -428,24 +410,24 @@
               <img src="assets/img/ui_step2.png" data-src-es="assets/img/ui_step2.png" data-src-en="assets/img/ui_step2_en.png" alt="Interfaz Qt6 de HydroTorrens — Pestaña 2 Delimitación de Cuenca" loading="lazy">
             </button>
             <figcaption>
-              <span data-lang="es"><strong>Interfaz Paso 2:</strong> selección de punto en el mapa, snap guiado anti-confluencia con margen en píxeles y diagnóstico instantáneo de cota y orden Strahler.</span>
-              <span data-lang="en" hidden><strong>Step 2 Interface:</strong> map-click pour point picker, guided anti-confluence snap with pixel margin, and instant elevation/Strahler diagnostic preview.</span>
+              <span data-lang="es"><strong>Interfaz Paso 2:</strong> captura del punto de cierre, diagnóstico de snap anti-confluencia y verificación de área previa.</span>
+              <span data-lang="en" hidden><strong>Step 2 Interface:</strong> pour-point picker, anti-confluence snap diagnostics, and upstream area verification.</span>
             </figcaption>
           </figure>
           <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 1B de Pendientes IGAC Acacías">
-              <img src="assets/img/map_1b_slopes_igac.jpg" alt="Mapa 1B — Distribución espacial de pendientes IGAC en la cuenca Acacías" loading="lazy">
+            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 1B Pendientes IGAC del Río Yucao">
+              <img src="assets/img/map_1b_slopes_igac.jpg" alt="Mapa 1B — Distribución espacial de pendientes IGAC (%) en la cuenca del Río Yucao" loading="lazy">
             </button>
             <figcaption>
-              <span data-lang="es"><strong>Resultado real (Mapa 1B — Acacías):</strong> pendientes recortadas y clasificadas en rangos IGAC/FAO (57.36 % plano 0–3 % en piedemonte/planicie y cabeceras escarpadas &gt; 25 %).</span>
-              <span data-lang="en" hidden><strong>Real output (Map 1B — Acacías):</strong> clipped slopes classified into IGAC/FAO ranges (57.36% flat 0–3% in the lower plains and steep headwaters &gt; 25%).</span>
+              <span data-lang="es"><strong>Mapa 1B (Pendientes IGAC %):</strong> el <code>75.0 %</code> de la cuenca del Río Yucao es plano a ligeramente inclinado (<code>0–7 %</code>; pendiente media <code>5.38 %</code>).</span>
+              <span data-lang="en" hidden><strong>Map 1B (IGAC Slopes %):</strong> <code>75.0%</code> of the Yucao River watershed is flat to gently sloping (<code>0–7%</code>; mean slope <code>5.38%</code>).</span>
             </figcaption>
           </figure>
         </div>
       </section>
 
       <!-- ================================================================
-           STEP 3: LAND COVER, CN & C(Tr)
+           STEP 3: LAND COVER, CN, C(Tr) & 2D HYDRAULIC ROUGHNESS
            ================================================================ -->
       <section class="step-section" id="step-3">
         <div class="step-header">
@@ -453,49 +435,29 @@
             <span class="step-badge">03</span>
             <div>
               <h2>
-                <span data-lang="es">Paso 3 — Cobertura de la Tierra, Número de Curva (CN) y Escorrentía C(Tr)</span>
-                <span data-lang="en" hidden>Step 3 — Land Cover, Curve Number (CN) &amp; Runoff Coefficient C(Tr)</span>
+                <span data-lang="es">Paso 3 — Cobertura de la Tierra, CN, Coeficiente C(Tr) y Rugosidad Hidráulica 2D</span>
+                <span data-lang="en" hidden>Step 3 — Land Cover, Curve Number (CN), Runoff C(Tr) &amp; 2D Hydraulic Roughness</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Fuente Híbrida Alta Resolución por defecto (ESA WorldCover 10 m + OSM) con transferencia automática a Pasos 4 y 6.</p>
-              <p class="step-subtitle" data-lang="en" hidden>High-Resolution Hybrid default source (ESA WorldCover 10 m + OSM) with automatic transfer to Steps 4 and 6.</p>
+              <p class="step-subtitle" data-lang="es">Híbrido ESA WorldCover 10 m + OSM por defecto, SCS-CN (AMC-I/II/III), Suárez C(Tr) y Manning n editable para HEC-RAS 2D / Iber.</p>
+              <p class="step-subtitle" data-lang="en" hidden>Default ESA WorldCover 10 m + OSM Hybrid, SCS-CN (AMC-I/II/III), Suárez C(Tr), and inline-editable 2D Manning n for HEC-RAS 2D / Iber.</p>
             </div>
           </div>
-          <span class="pill pill-ok">CN = 72.66 · C(100) = 0.479</span>
+          <span class="pill pill-emerald">Nuevo v1.2 · Rugosidad 2D</span>
         </div>
 
         <p class="prose" data-lang="es">
-          HydroTorrens selecciona por defecto <strong>Híbrido Alta Resolución (ESA WorldCover 10 m + OpenStreetMap → CLC)</strong>, que opera en cualquier lugar del planeta, suaviza los contornos ráster de 10 m sin dejar huecos y calcula automáticamente dos insumos hidrológicos clave: (1) el <strong>Número de Curva compuesto (USDA-NRCS TR-55)</strong> para condiciones AMC-I/II/III y separación automático urbano/natural; y (2) la <strong>matriz espacial del Coeficiente de Escorrentía C(Tr)</strong> cruzando coberturas con el ráster de pendientes (0–7 % vs. &gt; 7 %, Suárez, 2001; Chow et al., 1988).
+          Por defecto se ejecuta la fuente <strong>Híbrido Alta Resolución (ESA WorldCover 10 m + OpenStreetMap → CORINE Land Cover Nivel 3)</strong>, aunque también admite capa vectorial propia (global) o WFS IDEAM 1:100 000. En la Altillanura del <strong>Río Yucao (suelos oxisoles/ultisoles profundos bien drenados → HSG B)</strong>, la cuenca está dominada por <code>2.3.1 Pastos limpios (76.19 %)</code> y <code>3.1.1 Bosque denso (22.00 %)</code> (índice de Shannon <code>H' = 0.625</code>, paisaje muy homogéneo), arrojando <strong><code>CN(AMC-II) = 59.95</code></strong> (<code>S = 169.7 mm</code>, <code>Ia = 33.9 mm</code>), <strong><code>C(100) = 0.475</code></strong> y una rugosidad 2D ponderada de <strong><code>n̄ = 0.054 s/m^(1/3)</code></strong> (Strickler <code>Ks = 18.55 m^(1/3)/s</code>).
         </p>
         <p class="prose" data-lang="en" hidden>
-          HydroTorrens defaults to <strong>High-Res Hybrid (ESA WorldCover 10 m + OpenStreetMap → CLC)</strong>, working globally with gap-free contour smoothing and computing two core hydrological products: (1) area-weighted <strong>Curve Number (USDA-NRCS TR-55)</strong> for AMC-I/II/III plus automatic urban/natural partitioning; and (2) the spatial <strong>Runoff Coefficient C(Tr) matrix</strong> overlaying land cover with terrain slope classes (0–7% vs. &gt; 7%, Suárez, 2001; Chow et al., 1988).
+          By default, Step 3 runs the <strong>High-Resolution Hybrid (ESA WorldCover 10 m + OpenStreetMap → CORINE Land Cover Level 3)</strong> source, while also supporting custom vector polygons (global) or IDEAM 1:100,000 WFS. Across the deep, well-drained savanna soils of the <strong>Yucao River (HSG B)</strong>, land cover is dominated by <code>2.3.1 Pastures (76.19%)</code> and <code>3.1.1 Dense Forest (22.00%)</code> (Shannon entropy <code>H' = 0.625</code>, highly homogeneous landscape), yielding <strong><code>CN(AMC-II) = 59.95</code></strong> (<code>S = 169.7 mm</code>, <code>Ia = 33.9 mm</code>), <strong><code>C(100) = 0.475</code></strong>, and area-weighted 2D Manning roughness <strong><code>n̄ = 0.054 s/m^(1/3)</code></strong> (Strickler <code>Ks = 18.55 m^(1/3)/s</code>).
         </p>
 
-        <div data-switcher>
-          <div class="switcher-bar" role="tablist">
-            <button type="button" class="switch-btn is-active" role="tab" aria-selected="true" data-target="lc-hybrid">
-              <span data-lang="es">Híbrido 10 m + OSM (Por defecto · Global)</span>
-              <span data-lang="en" hidden>10 m Hybrid + OSM (Default · Global)</span>
-            </button>
-            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="lc-ideam">
-              <span data-lang="es">IDEAM WFS 1:100 000 (Colombia)</span>
-              <span data-lang="en" hidden>IDEAM WFS 1:100,000 (Colombia)</span>
-            </button>
-            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="lc-custom">
-              <span data-lang="es">Capa vectorial propia / editada</span>
-              <span data-lang="en" hidden>Custom / edited vector layer</span>
-            </button>
+        <div class="callout callout-tip">
+          <div data-lang="es">
+            <strong>Rugosidad 2D editable y límite físico de Nikuradse (Nuevo en v1.2):</strong> haz doble clic en cualquier celda de la columna <em>Manning n</em> para calibrar un uso del suelo y pulsa <strong>Exportar SHP Rugosidad 2D</strong> para generar <code>rugosidad_manning.shp</code>, <code>iber_usos_manning.txt</code> y <code>hecras_manning_table.csv</code> listos para RAS Mapper, Iber, TELEMAC-2D y Delft3D. La altura equivalente de Nikuradse <code>ks = (26·n)^6</code> se calcula estrictamente para superficies granulares/suaves (<code>n ≤ 0.045</code>); en vegetación densa (<code>n &gt; 0.045</code>) reporta <code>N/A (arrastre vegetativo)</code> para evitar valores no físicos.
           </div>
-          <div class="switch-panel" id="lc-hybrid" role="tabpanel">
-            <p class="prose" data-lang="es">Descarga teselas <strong>ESA WorldCover 10 m (v200)</strong> e integra huellas de edificios y red vial de OpenStreetMap (Overpass API). Ideal tanto para microcuencas (&lt; 10 km²) como para cuencas regionales detalladas (usado en Acacías, 8 clases CLC Nivel 3). Si Overpass OSM no responde temporalmente, el flujo continúa de forma segura usando ESA WorldCover 10 m con aviso explícito.</p>
-            <p class="prose" data-lang="en" hidden>Fetches <strong>ESA WorldCover 10 m (v200)</strong> tiles and merges OpenStreetMap buildings and roads (Overpass API). Ideal for both micro-watersheds (&lt; 10 km²) and detailed regional basins (used in Acacías, 8 CLC Level 3 classes). If OSM Overpass is temporarily unreachable, processing degrades gracefully to ESA WorldCover 10 m with an explicit warning.</p>
-          </div>
-          <div class="switch-panel" id="lc-ideam" role="tabpanel" hidden>
-            <p class="prose" data-lang="es">Consulta el servicio oficial WFS de <strong>CORINE Land Cover Colombia (escala 1:100 000, unidad mínima 25 ha)</strong>. Útil para trámites oficiales colombianos en cuencas medianas y grandes (&gt; 25 km²).</p>
-            <p class="prose" data-lang="en" hidden>Queries the official <strong>CORINE Land Cover Colombia WFS (1:100,000 scale, 25 ha minimum mapping unit)</strong>. Useful for official permitting studies on medium-to-large Colombian basins (&gt; 25 km²).</p>
-          </div>
-          <div class="switch-panel" id="lc-custom" role="tabpanel" hidden>
-            <p class="prose" data-lang="es">Permite editar el borrador vectorial generado por el plugin sobre una ortofoto (o cargar tu propia cobertura local con columna de código CLC), recortarla a la cuenca y recalcular áreas, CN, C(Tr) y el informe HTML con un clic.</p>
-            <p class="prose" data-lang="en" hidden>Lets you refine the generated vector layer over an orthophoto (or load your own local polygon layer with a CLC code field), clip it to the basin, and recompute areas, CN, C(Tr), and the HTML report in one click.</p>
+          <div data-lang="en" hidden>
+            <strong>Editable 2D Roughness &amp; Nikuradse physical validity limit (New in v1.2):</strong> double-click any cell in the <em>Manning n</em> column to override a class and click <strong>Export 2D Roughness SHP</strong> to produce <code>rugosidad_manning.shp</code>, <code>iber_usos_manning.txt</code>, and <code>hecras_manning_table.csv</code> ready for RAS Mapper, Iber, TELEMAC-2D, and Delft3D. Equivalent Nikuradse roughness height <code>ks = (26·n)^6</code> is computed strictly on granular/smooth surfaces (<code>n ≤ 0.045</code>); dense vegetation (<code>n &gt; 0.045</code>) reports <code>N/A (vegetative drag)</code> to prevent unphysical outputs.
           </div>
         </div>
 
@@ -503,72 +465,112 @@
           <table>
             <thead>
               <tr>
-                <th data-lang="es">Código CLC</th><th data-lang="en" hidden>CLC Code</th>
-                <th data-lang="es">Cobertura (Caso Acacías — Híbrido 10 m)</th><th data-lang="en" hidden>Land Cover (Acacías Case — 10 m Hybrid)</th>
-                <th class="num" data-lang="es">Área (km²)</th><th class="num" data-lang="en" hidden>Area (km²)</th>
+                <th>CLC</th>
+                <th data-lang="es">Cobertura (Río Yucao)</th><th data-lang="en" hidden>Land Cover (Yucao River)</th>
                 <th class="num">%</th>
-                <th class="num">CN (HSG C)</th>
+                <th class="num">CN (HSG B)</th>
+                <th class="num">C(100)</th>
+                <th class="num">Manning n</th>
+                <th class="num">Strickler Ks</th>
+                <th class="num">Nikuradse ks (m)</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td>2.3.1</td><td><span data-lang="es">Pastos limpios</span><span data-lang="en" hidden>Clean pastures</span></td><td class="num">192.46</td><td class="num">54.92%</td><td class="num">74.0</td></tr>
-              <tr><td>3.1.1</td><td><span data-lang="es">Bosque denso</span><span data-lang="en" hidden>Dense forest</span></td><td class="num">149.77</td><td class="num">42.74%</td><td class="num">70.0</td></tr>
-              <tr><td>1.1.2</td><td><span data-lang="es">Tejido urbano discontinuo</span><span data-lang="en" hidden>Discontinuous urban fabric</span></td><td class="num">6.54</td><td class="num">1.87%</td><td class="num">90.0</td></tr>
-              <tr><td>2.1.1</td><td><span data-lang="es">Otros cultivos transitorios</span><span data-lang="en" hidden>Other annual crops</span></td><td class="num">1.01</td><td class="num">0.29%</td><td class="num">85.0</td></tr>
-              <tr><td>5.1.2</td><td><span data-lang="es">Superficies de agua y humedales</span><span data-lang="en" hidden>Water bodies &amp; wetlands</span></td><td class="num">0.63</td><td class="num">0.18%</td><td class="num">98.0</td></tr>
-              <tr class="row-highlight">
-                <td>TOTAL</td>
-                <td><span data-lang="es">Ponderado Acacías (S = 95.58 mm · Ia = 19.12 mm)</span><span data-lang="en" hidden>Acacías Weighted (S = 95.58 mm · Ia = 19.12 mm)</span></td>
-                <td class="num">350.41</td>
-                <td class="num">100.00%</td>
-                <td class="num">72.66</td>
-              </tr>
+              <tr class="row-highlight"><td>2.3.1</td><td><span data-lang="es">Pastos limpios</span><span data-lang="en" hidden>Clean pastures</span></td><td class="num">76.19 %</td><td class="num">61.0</td><td class="num">0.46–0.51</td><td class="num"><strong>0.035</strong></td><td class="num">28.57</td><td class="num">0.568</td></tr>
+              <tr><td>3.1.1</td><td><span data-lang="es">Bosque denso</span><span data-lang="en" hidden>Dense forest</span></td><td class="num">22.00 %</td><td class="num">55.0</td><td class="num">0.47–0.52</td><td class="num"><strong>0.120</strong></td><td class="num">8.33</td><td class="num">N/A (n &gt; 0.045)</td></tr>
+              <tr><td>2.1.1</td><td><span data-lang="es">Cultivos transitorios</span><span data-lang="en" hidden>Annual crops</span></td><td class="num">1.47 %</td><td class="num">78.0</td><td class="num">0.51–0.54</td><td class="num">0.045</td><td class="num">22.22</td><td class="num">2.565</td></tr>
+              <tr><td>3.2.2 / 5.1.2 / 1.1.2</td><td><span data-lang="es">Arbustal, cuerpos de agua y urbano</span><span data-lang="en" hidden>Shrubland, water &amp; urban</span></td><td class="num">0.34 %</td><td class="num">48–98</td><td class="num">0.47–0.97</td><td class="num">0.028–0.080</td><td class="num">12.5–35.7</td><td class="num">0.149 / N/A</td></tr>
+              <tr class="row-highlight"><td><strong>TOTAL</strong></td><td><strong><span data-lang="es">Ponderado cuenca (2306.59 km²)</span><span data-lang="en" hidden>Basin weighted (2306.59 km²)</span></strong></td><td class="num"><strong>100.0 %</strong></td><td class="num"><strong>59.95</strong></td><td class="num"><strong>0.475</strong></td><td class="num"><strong>0.054</strong></td><td class="num"><strong>18.55</strong></td><td class="num"><strong>N/A (n̄ &gt; 0.045)</strong></td></tr>
             </tbody>
           </table>
         </div>
 
-        <div class="media-grid">
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar captura de interfaz del Paso 3">
-              <img src="assets/img/ui_step3.png" data-src-es="assets/img/ui_step3.png" data-src-en="assets/img/ui_step3_en.png" alt="Interfaz Qt6 de HydroTorrens — Pestaña 3 Cobertura de la Tierra" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Interfaz Paso 3:</strong> Híbrido Alta Resolución seleccionado por defecto, cálculo automático de CN (HSG A–D) y Coeficiente C(Tr) con botón directo a Paso 4.</span>
-              <span data-lang="en" hidden><strong>Step 3 Interface:</strong> High-Res Hybrid selected by default, automatic CN (HSG A–D) and C(Tr) calculation, and one-click transfer to Step 4.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 2A de Coberturas CLC Acacías">
-              <img src="assets/img/map_2a_land_cover.jpg" alt="Mapa 2A — Distribución espacial de coberturas CLC en la cuenca Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Mapa 2A (Acacías):</strong> coberturas CORINE Land Cover (bosque denso en cabecera andina y pastos limpios en piedemonte/planicie).</span>
-              <span data-lang="en" hidden><strong>Map 2A (Acacías):</strong> CORINE Land Cover classes (dense forest in Andean headwaters and clean pastures across piedmont plains).</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 2B de Número de Curva CN Acacías">
-              <img src="assets/img/map_2b_curve_number.jpg" alt="Mapa 2B — Distribución espacial del Número de Curva CN (HSG C) en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Mapa 2B (Acacías):</strong> distribución espacial de CN (HSG C, AMC-II = 72.66; AMC-I = 52.74; AMC-III = 85.94).</span>
-              <span data-lang="en" hidden><strong>Map 2B (Acacías):</strong> spatial Curve Number distribution (HSG C, AMC-II = 72.66; AMC-I = 52.74; AMC-III = 85.94).</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 2C de Coeficiente de Escorrentía C Acacías">
-              <img src="assets/img/map_2c_runoff_c.jpg" alt="Mapa 2C — Coeficiente de escorrentía C multiperiodo (Suárez, 2001) en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Mapa 2C (Acacías):</strong> cruce espacial CLC × Pendiente para coeficiente C(Tr) con etiquetas multiperiodo C2 = 0.312, C10 = 0.369 y C100 = 0.479.</span>
-              <span data-lang="en" hidden><strong>Map 2C (Acacías):</strong> CLC × Slope overlay for runoff coefficient C(Tr) with multi-period labels C2 = 0.312, C10 = 0.369, and C100 = 0.479.</span>
-            </figcaption>
-          </figure>
+        <div data-switcher>
+          <div class="switcher-bar" role="tablist" aria-label="Galería cartográfica Paso 3">
+            <button type="button" class="switch-btn is-active" role="tab" aria-selected="true" data-target="s3-p1"><span data-lang="es">Mapa 2A · Cobertura CLC</span><span data-lang="en" hidden>Map 2A · CLC Cover</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s3-p2"><span data-lang="es">Mapa 2B · Número de Curva CN</span><span data-lang="en" hidden>Map 2B · Curve Number CN</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s3-p3"><span data-lang="es">Mapa 2C · Coeficiente C(Tr)</span><span data-lang="en" hidden>Map 2C · Runoff C(Tr)</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s3-p4"><span data-lang="es">Mapa 2D · Rugosidad 2D Manning</span><span data-lang="en" hidden>Map 2D · 2D Manning n</span></button>
+          </div>
+
+          <div class="switch-panel" id="s3-p1">
+            <div class="media-grid">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa 2A Coberturas CLC Río Yucao">
+                  <img src="assets/img/map_2a_land_cover.jpg" alt="Mapa 2A — Distribución espacial de coberturas CLC en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Mapa 2A (Coberturas CLC):</strong> predominio de pastos de sabana (<code>76.2 %</code>) y bosques de galería siguiendo la red hídrica (<code>22.0 %</code>).</span>
+                  <span data-lang="en" hidden><strong>Map 2A (CLC Land Cover):</strong> savanna pastures (<code>76.2%</code>) with riparian gallery forests tracing the stream network (<code>22.0%</code>).</span>
+                </figcaption>
+              </figure>
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar interfaz del Paso 3">
+                  <img src="assets/img/ui_step3.png" data-src-es="assets/img/ui_step3.png" data-src-en="assets/img/ui_step3_en.png" alt="Interfaz Qt6 de HydroTorrens — Pestaña 3 Cobertura, CN y Rugosidad" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Interfaz Paso 3:</strong> selección de fuente (Híbrido 10 m por defecto), HSG (A–D), tabla editable de Manning n y exportación 2D.</span>
+                  <span data-lang="en" hidden><strong>Step 3 Interface:</strong> data source selector (10 m Hybrid default), HSG (A–D), editable Manning n table, and 2D exports.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s3-p2" hidden>
+            <div class="media-grid media-grid-1">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa 2B Número de Curva CN Río Yucao">
+                  <img src="assets/img/map_2b_curve_number.jpg" alt="Mapa 2B — Número de Curva CN (HSG B, AMC-II) en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Mapa 2B (Número de Curva CN — HSG B):</strong> CN compuesto <code>59.95</code> (AMC-I = <code>38.6</code> · AMC-III = <code>77.5</code>), reflejando alta capacidad de infiltración en pasturas y bosques de galería.</span>
+                  <span data-lang="en" hidden><strong>Map 2B (Curve Number — HSG B):</strong> composite CN <code>59.95</code> (AMC-I = <code>38.6</code> · AMC-III = <code>77.5</code>), reflecting high infiltration across savanna pastures and riparian forests.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s3-p3" hidden>
+            <div class="media-grid media-grid-1">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa 2C Coeficiente C Suárez Río Yucao">
+                  <img src="assets/img/map_2c_runoff_c.jpg" alt="Mapa 2C — Coeficiente de escorrentía C(Tr) de Suárez (2001) en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Mapa 2C (Coeficiente C — Suárez, 2001):</strong> cruce espacial CLC × Pendiente (0–7 % vs. &gt; 7 %): evoluciona de <code>C(2) = 0.307</code> a <code>C(100) = 0.475</code> y <code>C(500) = 0.566</code>.</span>
+                  <span data-lang="en" hidden><strong>Map 2C (Runoff Coefficient C — Suárez, 2001):</strong> spatial CLC × Slope intersection (0–7% vs. &gt; 7%): increases from <code>C(2) = 0.307</code> to <code>C(100) = 0.475</code> and <code>C(500) = 0.566</code>.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s3-p4" hidden>
+            <div class="media-grid">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa 2D Rugosidad Hidráulica 2D Manning Río Yucao">
+                  <img src="assets/img/map_2d_roughness.jpg" alt="Mapa 2D — Rugosidad hidráulica 2D Manning n en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Mapa 2D (Rugosidad 2D Manning n):</strong> contraste espacial entre llanuras en pastos (<code>n = 0.035</code>) y corredores boscosos de galería (<code>n = 0.120</code>), exportable a HEC-RAS 2D e Iber.</span>
+                  <span data-lang="en" hidden><strong>Map 2D (2D Manning Roughness):</strong> spatial contrast between open pasture floodplains (<code>n = 0.035</code>) and dense gallery forest corridors (<code>n = 0.120</code>), ready for HEC-RAS 2D and Iber.</span>
+                </figcaption>
+              </figure>
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar gráfico de Manning n por cobertura">
+                  <img src="assets/img/fig_roughness_manning.png" alt="Gráfico comparativo de Manning n adoptado frente al rango bibliográfico" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Validación bibliográfica de Manning n:</strong> valores adoptados por clase CLC frente a los rangos Chow (1959) / HEC-RAS 2D / Iber v3.</span>
+                  <span data-lang="en" hidden><strong>Manning n Literature Benchmark:</strong> adopted values per CLC class compared against Chow (1959) / HEC-RAS 2D / Iber v3 ranges.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
         </div>
       </section>
 
       <!-- ================================================================
-           STEP 4: MORPHOMETRY, S-A, WIDTH FUNCTION & URBAN/MIXED
+           STEP 4: MORPHOMETRY, S-A, Tc FILTERING & URBAN/MIXED HYDRAULICS
            ================================================================ -->
       <section class="step-section" id="step-4">
         <div class="step-header">
@@ -576,106 +578,108 @@
             <span class="step-badge">04</span>
             <div>
               <h2>
-                <span data-lang="es">Paso 4 — Morfometría (55 Parámetros), Curva S–A, Tc y Régimen Urbano/Mixto</span>
-                <span data-lang="en" hidden>Step 4 — Morphometry (55 Parameters), S–A Curve, Tc &amp; Urban/Mixed Regimes</span>
+                <span data-lang="es">Paso 4 — Morfometría Cuantitativa, Curva S–A, Dominio de Tc e Hidráulica Urbana</span>
+                <span data-lang="en" hidden>Step 4 — Quantitative Morphometry, S–A Curve, Tc Domain Filtering &amp; Urban Hydraulics</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Geometría planimétrica, hipsometría, mapa de isodistancias W(x), transición ladera–cauce S–A, 11 métodos de Tc y drenaje pluvial.</p>
-              <p class="step-subtitle" data-lang="en" hidden>Planimetric geometry, hypsometry, spatial isodistance map W(x), S–A hillslope–channel transition, 11 Tc formulas, and stormwater hydraulics.</p>
+              <p class="step-subtitle" data-lang="es">55 parámetros en 7 grupos, función de ancho espacial W(x), filtrado físico de las 11 ecuaciones de Tc y redes urbanas/SWMM.</p>
+              <p class="step-subtitle" data-lang="en" hidden>55 parameters across 7 groups, spatial width function W(x), physical-domain filtering of 11 Tc equations, and urban/SWMM networks.</p>
             </div>
           </div>
-          <span class="pill pill-ok">Tc med = 1351.1 min (22.5 h)</span>
+          <span class="pill pill-info">Tc = 3867.8 min (64.5 h)</span>
         </div>
 
         <p class="prose" data-lang="es">
-          En el Paso 4 el motor extrae automáticamente el cauce principal real (trayectoria hidráulica más larga en grafo D8), calcula <strong>55 parámetros en 7 grupos</strong> con interpretación física respaldada en literatura (Horton, Schumm, Strahler, Miller, Hare &amp; Gardner, Taylor &amp; Schwarz, Flint) y unifica hasta <strong>11 ecuaciones de Tiempo de Concentración en minutos</strong> excluyendo automáticamente del consenso los métodos fuera de su dominio empírico. En Acacías (<code>Kc = 2.55</code>, <code>Ff = 0.117</code>, <code>HI = 0.138</code>), la forma muy alargada y el relieve maduro-piedemonte confirman una fuerte laminación de onda (mediana <code>Tc = 1351.1 min</code> sobre <code>10/11</code> métodos válidos; <em>Kerby 1959</em> se excluye por ser válido solo en flujo superficial ≤ 0.365 km).
+          La geomorfometría explica la respuesta física de la cuenca antes de simular una sola gota de lluvia. En el <strong>Río Yucao</strong> destacan cinco firmas inequívocas de <strong>macrocuenca alargada de llanura aluvial</strong>: compacidad de Gravelius <code>Kc = 1.97</code>, factor de forma <code>Ff = 0.304</code>, relación de bifurcación <code>Rb = 5.86</code>, integral hipsométrica madura <code>HI = 0.382</code> y un <strong>cauce principal meándrico de <code>145.23 km</code></strong> (sinuosidad <code>1.67</code>, pendiente Taylor-Schwarz <code>S_TS = 0.042 %</code>), con un <strong>contraste ladera/cauce de 129.4:1</strong> (vertientes a <code>5.38 %</code> drenando hacia un colector casi plano que lamina fuertemente la onda de crecida).
         </p>
         <p class="prose" data-lang="en" hidden>
-          Step 4 extracts the true main channel (longest hydraulic path on the D8 graph), computes <strong>55 parameters across 7 groups</strong> with literature-backed geomorphological interpretation (Horton, Schumm, Strahler, Miller, Hare &amp; Gardner, Taylor &amp; Schwarz, Flint), and standardizes up to <strong>11 Time of Concentration formulas in minutes</strong> while excluding out-of-domain equations from the consensus median. In Acacías (<code>Kc = 2.55</code>, <code>Ff = 0.117</code>, <code>HI = 0.138</code>), strong elongation and piedmont-to-plains relief drive significant flood-wave attenuation (median <code>Tc = 1351.1 min</code> across <code>10/11</code> in-domain formulas; <em>Kerby 1959</em> is excluded as valid only for overland flow ≤ 0.365 km).
+          Quantitative geomorphometry reveals the basin's physical flood signature before simulating a single drop of rain. The <strong>Yucao River</strong> displays five unmistakable hallmarks of an <strong>elongated alluvial floodplain macro-watershed</strong>: Gravelius compactness <code>Kc = 1.97</code>, Horton form factor <code>Ff = 0.304</code>, bifurcation ratio <code>Rb = 5.86</code>, mature hypsometric integral <code>HI = 0.382</code>, and a <strong><code>145.23 km</code> meandering main channel</strong> (sinuosity <code>1.67</code>, Taylor-Schwarz slope <code>S_TS = 0.042%</code>), creating a <strong>129.4:1 hillslope-to-channel slope contrast</strong> where the flat main stem strongly attenuates flood peaks.
         </p>
 
-        <h3>
-          <span data-lang="es">Selector interactivo: Régimen de cuenca (Natural vs. Urbana Nivel 1/2 vs. Mixta)</span>
-          <span data-lang="en" hidden>Interactive selector: Basin regime (Natural vs. Urban Level 1/2 vs. Mixed)</span>
-        </h3>
-        <div data-switcher>
-          <div class="switcher-bar" role="tablist">
-            <button type="button" class="switch-btn is-active" role="tab" aria-selected="true" data-target="reg-nat">
-              <span data-lang="es">Natural (Cauce D8 — Caso Acacías)</span>
-              <span data-lang="en" hidden>Natural (D8 Channel — Acacías Case)</span>
-            </button>
-            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="reg-urb1">
-              <span data-lang="es">Urbana Nivel 1 (Manning + HEC-22)</span>
-              <span data-lang="en" hidden>Urban Level 1 (Manning + HEC-22)</span>
-            </button>
-            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="reg-urb2">
-              <span data-lang="es">Urbana Nivel 2 (Excel / CSV / SWMM .inp)</span>
-              <span data-lang="en" hidden>Urban Level 2 (Excel / CSV / SWMM .inp)</span>
-            </button>
-            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="reg-mix">
-              <span data-lang="es">Cuenca Mixta (Descarga a cauce D8)</span>
-              <span data-lang="en" hidden>Mixed Basin (Outfall to D8 Channel)</span>
-            </button>
+        <div class="callout callout-info">
+          <div data-lang="es">
+            <strong>Filtrado estricto de dominio físico en las 11 ecuaciones de Tc (v1.2):</strong> en una cuenca llana de <code>2306.6 km²</code> con <code>S_TS = 0.042 %</code>, fórmulas calibradas en cuencas pequeñas o empinadas divergen (p. ej. Passini da <code>22 066 min</code>, Ventura-Heras <code>17 972 min</code> y Kerby <code>1494 min</code>). HydroTorrens excluye automáticamente las <code>7</code> ecuaciones fuera de dominio y calcula el consenso exclusivamente sobre las <strong><code>4/11</code> ecuaciones físicamente válidas</strong> (Témez <code>3474 min</code>, Giandotti <code>4262 min</code>, Bransby-Williams <code>4624 min</code> y Johnstone-Cross <code>2341 min</code>) → <strong>mediana <code>Tc = 3867.8 min (64.46 h)</code></strong>, equivalente a una velocidad aparente realista <code>v = Lc / Tc = 0.63 m/s</code>.
           </div>
-          <div class="switch-panel" id="reg-nat" role="tabpanel">
-            <p class="prose" data-lang="es"><strong>Régimen por defecto (cero complejidad extra):</strong> utiliza el cauce principal D8 del MDE y las pendientes compensadas de Taylor &amp; Schwarz (1952) y Regresión Lineal (OLS). Al activar la casilla de CN (heredado del Paso 3), añade automáticamente el método <strong>USDA-NRCS Lag</strong> a la comparativa de <em>Tc</em>.</p>
-            <p class="prose" data-lang="en" hidden><strong>Default regime (zero extra complexity):</strong> uses the DEM-derived D8 main channel with Taylor &amp; Schwarz (1952) and OLS compensated slopes. Enabling the CN checkbox (inherited from Step 3) automatically adds <strong>USDA-NRCS Lag</strong> to the <em>Tc</em> comparison.</p>
-          </div>
-          <div class="switch-panel" id="reg-urb1" role="tabpanel" hidden>
-            <p class="prose" data-lang="es"><strong>Estimación rápida sin catastro detallado:</strong> calcula <span class="math-expr">Tc = te + L / (60·V) + ΣΔt_pozos</span> mediante Manning (sección circular, rectangular/box-culvert o canal trapezoidal) y pérdidas menores en pozos <strong>FHWA HEC-22</strong>. Permite elegir como eje colector el cauce D8, una longitud manual o una <strong>capa de línea trazada en QGIS</strong> indicando la <strong>profundidad media de batea</strong> para estimar cotas reales (<span class="math-expr">Z_batea = Z_MDE − Prof</span>).</p>
-            <p class="prose" data-lang="en" hidden><strong>Quick estimate without full pipe survey:</strong> computes <span class="math-expr">Tc = te + L / (60·V) + ΣΔt_manholes</span> via Manning (circular, box culvert, or trapezoidal channel) plus <strong>FHWA HEC-22</strong> manhole minor headlosses. Accepts the D8 axis, a manual length, or a <strong>digitized QGIS line layer</strong> with user-defined <strong>average invert depth</strong> (<span class="math-expr">Z_invert = Z_DEM − Depth</span>).</p>
-          </div>
-          <div class="switch-panel" id="reg-urb2" role="tabpanel" hidden>
-            <p class="prose" data-lang="es"><strong>Red pluvial ramificada por tramos:</strong> descarga la plantilla <code>.xlsx</code> o importa directamente archivos <code>.xlsx</code>, <code>.csv</code> o modelos <strong>EPA SWMM (<code>.inp</code>, unidades SI o US)</strong>. Resuelve hidráulicamente cada tramo, identifica la <strong>ruta hidráulica crítica (máximo Tc)</strong> en grafos ramificados y emite alertas de velocidad mínima (0.75 m/s) y máxima (5.0 m/s en concreto) según <strong>RAS Art. 142</strong>.</p>
-            <p class="prose" data-lang="en" hidden><strong>Reach-by-reach branched storm network:</strong> download the <code>.xlsx</code> template or import <code>.xlsx</code>, <code>.csv</code>, or <strong>EPA SWMM (<code>.inp</code>, SI or US units)</strong> models directly. Solves every conduit, finds the <strong>critical hydraulic path (maximum Tc)</strong> across branches, and flags velocity checks per <strong>RAS Art. 142</strong>.</p>
-          </div>
-          <div class="switch-panel" id="reg-mix" role="tabpanel" hidden>
-            <p class="prose" data-lang="es"><strong>Cuenca combinada urbano + natural:</strong> marca la casilla de punto de descarga pluvial y haz clic en el mapa donde el colector entrega al cauce natural. HydroTorrens parte el cauce D8 en dos tramos, estima el tránsito en canal abierto (<strong>Kirpich ≤ 1.5 km</strong>, <strong>Témez &gt; 1.5 km</strong> o <strong>Manning</strong>) y prellena automáticamente el <strong>Hidrograma Compuesto Mixto</strong> en el Paso 6.</p>
-            <p class="prose" data-lang="en" hidden><strong>Combined urban + natural catchment:</strong> check the stormwater outfall option and click on the map where the trunk sewer discharges into the natural channel. HydroTorrens splits the D8 channel, estimates open-channel lag (<strong>Kirpich ≤ 1.5 km</strong>, <strong>Témez &gt; 1.5 km</strong>, or <strong>Manning</strong>), and pre-populates the <strong>Mixed Composite Hydrograph</strong> in Step 6.</p>
+          <div data-lang="en" hidden>
+            <strong>Strict physical-domain filtering across all 11 Tc equations (v1.2):</strong> on a flat <code>2306.6 km²</code> basin with <code>S_TS = 0.042%</code>, formulas calibrated for small or steep watersheds diverge wildly (e.g., Passini yields <code>22,066 min</code>, Ventura-Heras <code>17,972 min</code>, Kerby <code>1,494 min</code>). HydroTorrens automatically excludes the <code>7</code> out-of-domain equations and computes consensus strictly over the <strong><code>4/11</code> physically valid equations</strong> (Témez <code>3,474 min</code>, Giandotti <code>4,262 min</code>, Bransby-Williams <code>4,624 min</code>, Johnstone-Cross <code>2,341 min</code>) → <strong>median <code>Tc = 3867.8 min (64.46 h)</code></strong>, matching a realistic apparent wave speed <code>v = Lc / Tc = 0.63 m/s</code>.
           </div>
         </div>
 
-        <div class="media-grid">
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar captura de interfaz del Paso 4">
-              <img src="assets/img/ui_step4.png" data-src-es="assets/img/ui_step4.png" data-src-en="assets/img/ui_step4_en.png" alt="Interfaz Qt6 de HydroTorrens — Pestaña 4 Parámetros Morfométricos" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Interfaz Paso 4:</strong> herencia de CN, selector de régimen Natural / Urbano Nivel 1–2 / Mixto, tabla maestra de 55 parámetros y visor gráfico integrado.</span>
-              <span data-lang="en" hidden><strong>Step 4 Interface:</strong> inherited CN, Natural / Urban Level 1–2 / Mixed regime selector, 55-parameter master table, and embedded diagnostic plots.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Mapa de isodistancias y función de ancho Acacías">
-              <img src="assets/img/fig_width_isodistance.png" alt="Distribución espacial de isodistancias x y función de ancho hidrológica W(x) en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Mapa de isodistancias y W(x) (Acacías):</strong> el pico de ancho equivalente (<code>9.87 km</code>) ocurre a <code>41.95 km</code> de la salida, explicando el retardo del hidrograma.</span>
-              <span data-lang="en" hidden><strong>Spatial isodistance map &amp; W(x) (Acacías):</strong> equivalent width peaks (<code>9.87 km</code>) at <code>41.95 km</code> from the outlet, explaining the long basin lag time.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Curva de Área Umbral S-A de Acacías">
-              <img src="assets/img/fig_sa_threshold.png" alt="Curva bi-logarítmica Pendiente-Área Acumulada S-A y sensibilidad Dd en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Curva S–A y sensibilidad Dd (Acacías):</strong> ajuste fluvial de Flint limpio (<code>θ = 0.126</code>, <code>R² = 0.983</code>) con área umbral <code>Au = 0.32 ha</code> y codo operativo <code>Dd = 4.61 ha</code>.</span>
-              <span data-lang="en" hidden><strong>S–A Curve &amp; Dd sensitivity (Acacías):</strong> clean Flint fluvial power-law fit (<code>θ = 0.126</code>, <code>R² = 0.983</code>) with threshold area <code>Au = 0.32 ha</code> and operational <code>Dd</code> elbow at <code>4.61 ha</code>.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar comparativa de 11 Tiempos de Concentración Acacías">
-              <img src="assets/img/fig_tc_comparison.png" alt="Comparativa de 11 métodos de Tiempo de Concentración unificados en minutos en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Comparativa de Tc (Acacías):</strong> 10/11 métodos dentro de dominio físico (mediana <code>1351.1 min</code>); <em>Kerby (1959)</em> marcado con asterisco fuera de rango.</span>
-              <span data-lang="en" hidden><strong>Tc Comparison (Acacías):</strong> 10/11 equations within physical domain (median <code>1351.1 min</code>); <em>Kerby (1959)</em> flagged out-of-domain with an asterisk.</span>
-            </figcaption>
-          </figure>
+        <div data-switcher>
+          <div class="switcher-bar" role="tablist" aria-label="Gráficos morfométricos Río Yucao">
+            <button type="button" class="switch-btn is-active" role="tab" aria-selected="true" data-target="s4-p1"><span data-lang="es">Isodistancias y W(x)</span><span data-lang="en" hidden>Isodistances &amp; W(x)</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s4-p2"><span data-lang="es">11 Ecuaciones Tc (Dominio)</span><span data-lang="en" hidden>11 Tc Equations (Domain)</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s4-p3"><span data-lang="es">Curva S–A y Dd(Au)</span><span data-lang="en" hidden>S–A &amp; Dd(Au) Curve</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s4-p4"><span data-lang="es">Hipsometría + Red Urbana</span><span data-lang="en" hidden>Hypsometry + Urban Mode</span></button>
+          </div>
+
+          <div class="switch-panel" id="s4-p1">
+            <div class="media-grid media-grid-1">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa de isodistancias y Función de Ancho W(x)">
+                  <img src="assets/img/fig_width_isodistance.png" alt="Mapa espacial de isodistancias hidráulicas y función de ancho W(x) del Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Isodistancias y Función de Ancho W(x) (Río Yucao):</strong> máximo unimodal de <code>23.64 km</code> a <code>69.35 km</code> de la salida; este histograma real del MDE alimenta directamente el HU Instantáneo de Clark en el Paso 6.</span>
+                  <span data-lang="en" hidden><strong>Hydraulic Isodistances &amp; Width Function W(x) (Yucao River):</strong> unimodal peak of <code>23.64 km</code> at <code>69.35 km</code> from the outlet; this DEM-derived distance–area histogram directly drives the Clark IUH in Step 6.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s4-p2" hidden>
+            <div class="media-grid media-grid-1">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar comparativa de 11 métodos de Tc">
+                  <img src="assets/img/fig_tc_comparison.png" alt="Comparativa de las 11 ecuaciones de Tiempo de Concentración en minutos en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Comparativa de 11 métodos de Tc:</strong> las 4 ecuaciones en dominio físico convergen alrededor de <code>3867.8 min (64.5 h)</code>, mientras las 7 fuera de dominio se muestran atenuadas sin sesgar la mediana.</span>
+                  <span data-lang="en" hidden><strong>11 Tc Equations Comparison:</strong> the 4 in-domain equations cluster around <code>3867.8 min (64.5 h)</code>, while the 7 out-of-domain formulas are visually muted and excluded from the consensus median.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s4-p3" hidden>
+            <div class="media-grid media-grid-1">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Curva de Área Umbral S-A y sensibilidad Dd">
+                  <img src="assets/img/fig_sa_threshold.png" alt="Curva bi-logarítmica S-A y sensibilidad de densidad de drenaje Dd(Au) en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Curva S–A y sensibilidad Dd(Au):</strong> en planicies con MDE 10 m donde no hay quiebre fluvial nítido (sin forzar concavidad negativa), el panel derecho reporta como referencia operativa el codo <code>Dd(Au)</code> (<code>Au ≈ 1.27 ha</code>).</span>
+                  <span data-lang="en" hidden><strong>S–A &amp; Dd(Au) Sensitivity Curve:</strong> on flat plains where a 10 m DEM lacks a sharp fluvial rollover (avoiding unphysical negative concavity), the right panel reports the safe operational <code>Dd(Au)</code> elbow (<code>Au ≈ 1.27 ha</code>).</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s4-p4" hidden>
+            <div class="media-grid">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Curva Hipsométrica Río Yucao">
+                  <img src="assets/img/fig_hypsometric.png" alt="Curva hipsométrica del Río Yucao frente a referencias de Strahler (1952)" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Curva Hipsométrica (Strahler, 1952):</strong> <code>HI = 0.382</code> confirma una cuenca madura en transición a planicie aluvial con desnivel total de solo <code>136.2 m</code>.</span>
+                  <span data-lang="en" hidden><strong>Hypsometric Curve (Strahler, 1952):</strong> <code>HI = 0.382</code> confirms a mature basin transitioning toward an alluvial plain with only <code>136.2 m</code> total relief.</span>
+                </figcaption>
+              </figure>
+              <div class="callout callout-tip">
+                <div data-lang="es">
+                  <strong>Cuencas Urbanas y Mixtas (Nivel 1 y Nivel 2):</strong> si tu estudio involucra drenaje pluvial urbano (a diferencia del Yucao 99.97 % rural), cambia el selector de tipo de cuenca en Paso 4 para usar <strong>Nivel 1</strong> (Manning + pérdidas en pozos FHWA HEC-22 o capa vectorial de línea digitalizada con profundidad media de batea <code>Z_batea = Z_MDE − prof</code>) o <strong>Nivel 2</strong> (red ramificada importada desde Excel, CSV o <strong>EPA SWMM <code>.inp</code></strong> en unidades SI o US), acoplada al Hidrograma Compuesto Mixto en el Paso 6.
+                </div>
+                <div data-lang="en" hidden>
+                  <strong>Urban &amp; Mixed Basins (Level 1 &amp; Level 2):</strong> when studying stormwater basins (unlike the 99.97% rural Yucao), switch the basin type selector in Step 4 to enable <strong>Level 1</strong> (Manning + FHWA HEC-22 manhole losses, or digitized QGIS line layer with mean invert depth <code>Z_invert = Z_DEM − depth</code>) or <strong>Level 2</strong> (branched pipe networks from Excel, CSV, or <strong>EPA SWMM <code>.inp</code></strong> in SI/US units), feeding the Mixed Composite Hydrograph in Step 6.
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
       <!-- ================================================================
-           STEP 5: STATIONS, QA/QC, FREQUENCY & DUAL IDF
+           STEP 5: STATIONS, QA/QC, ISOHYETS & DUAL IDF CURVES
            ================================================================ -->
       <section class="step-section" id="step-5">
         <div class="step-header">
@@ -683,106 +687,127 @@
             <span class="step-badge">05</span>
             <div>
               <h2>
-                <span data-lang="es">Paso 5 — Estaciones, Control de Calidad (QA/QC), Frecuencias e IDF Duales</span>
-                <span data-lang="en" hidden>Step 5 — Stations, Quality Control (QA/QC), Frequency Analysis &amp; Dual IDF</span>
+                <span data-lang="es">Paso 5 — Estaciones IDEAM, QA/QC, L-Momentos, Isoyetas TPS e IDF Duales</span>
+                <span data-lang="en" hidden>Step 5 — IDEAM Rain Gauges, QA/QC, L-Moments, TPS Isohyets &amp; Dual IDF Curves</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Tres subpasos integrados: 5.1 Estaciones/Thiessen → 5.2 Depuración AMS 24 h → 5.3 Isoyetas, 11 distribuciones y Curvas IDF.</p>
-              <p class="step-subtitle" data-lang="en" hidden>Three integrated sub-steps: 5.1 Stations/Thiessen → 5.2 24 h AMS QA/QC → 5.3 Isohyets, 11 distributions &amp; Dual IDF Curves.</p>
+              <p class="step-subtitle" data-lang="es">Deduplicación CNE, exclusión auditable de estaciones, filtro estricto ≤ 15 %, 11 distribuciones, FRA OMM-168 e IDF Campos/Bell vs. INVIAS.</p>
+              <p class="step-subtitle" data-lang="en" hidden>CNE deduplication, auditable manual exclusion, strict ≤ 15% QA/QC, 11 distributions, WMO-168 ARF, and Campos/Bell vs. INVIAS IDF.</p>
             </div>
           </div>
-          <span class="pill pill-ok">FRA = 0.9350 · 6/7 OK</span>
+          <span class="pill pill-info">P24h(100) = 151.22 mm</span>
         </div>
 
         <p class="prose" data-lang="es">
-          El Paso 5 automatiza el análisis hidrometeorológico de precipitación máxima anual en 24 h (<strong>AMS 24 h</strong>). En Acacías se detectaron inicialmente <strong>7 estaciones IDEAM</strong> del Catálogo Nacional (CNE) y se importó el archivo real <code>descargaDhime.csv</code>. Al ejecutar QA/QC con el criterio estricto <strong>IDEAM / OMM-168 (faltantes globales ≤ 15 %)</strong>, la estación <code>35010150 YAGUARITO</code> presentó <code>23.8 %</code> de faltantes y fue <strong>descartada automáticamente</strong>: HydroTorrens recalculó los polígonos de Thiessen sobre las <strong>6 estaciones sobrevivientes</strong> y la ventana temporal concurrente aumentó de <strong>12 años (2010–2025) a 18 años (2006–2025)</strong>.
+          Sobre el catálogo CNE consolidado sin duplicados se detectaron inicialmente <strong>8 estaciones</strong> en un radio de <code>60 km</code>. Al verificar disponibilidad en DHIME se desmarcó manualmente <code>35185010 (LA PALOMERA)</code> y se pulsó <strong>Recalcular Pesos</strong>: en v1.2 la estación excluida desaparece por completo de tablas, pesos y <strong>Mapa 3A</strong>, conservando únicamente una <strong>nota al pie de trazabilidad</strong>. Al ejecutar el <strong>QA/QC IDEAM/OMM</strong> con detección automática de días secos omitidos en DHIME, se descartaron 2 estaciones que superaron el 15 % de faltantes (<code>35010230 Bajo Nare: 45.5 %</code> y <code>35125010 Las Margaritas: 25.6 %</code>), ampliando la ventana concurrente de <code>8 → 17 años</code> (2005–2025) sobre <strong>5 estaciones aprobadas</strong> con excelente consistencia regional (<code>Doble Masa R² = 0.9979–0.9991</code> y <code>Pettitt p ≥ 0.088</code> en todas).
         </p>
         <p class="prose" data-lang="en" hidden>
-          Step 5 automates annual maximum 24 h precipitation (<strong>24 h AMS</strong>) analysis. In Acacías, <strong>7 IDEAM gauges</strong> were initially detected from the National Catalog (CNE) and populated from the real <code>descargaDhime.csv</code> file. Under strict <strong>IDEAM / WMO-168 QA/QC (overall missing data ≤ 15%)</strong>, gauge <code>35010150 YAGUARITO</code> had <code>23.8%</code> missingness and was <strong>automatically excluded</strong>: HydroTorrens recomputed Thiessen polygons on the <strong>6 surviving gauges</strong>, boosting the concurrent record window from <strong>12 yr (2010–2025) to 18 yr (2006–2025)</strong>.
+          From the deduplicated CNE catalog, <strong>8 rain gauges</strong> were initially found within a <code>60 km</code> radius. After checking DHIME availability, <code>35185010 (LA PALOMERA)</code> was manually unchecked and weights were recomputed: in v1.2, manually excluded gauges are cleanly removed from active tables, counts, and <strong>Map 3A</strong>, leaving only a 1-line <strong>audit footnote</strong>. Running strict <strong>IDEAM/WMO QA/QC</strong> (with automatic detection of omitted dry-day rows in DHIME) rejected 2 gauges exceeding 15% missingness (<code>35010230 Bajo Nare: 45.5%</code> and <code>35125010 Las Margaritas: 25.6%</code>), expanding the concurrent window from <code>8 → 17 yr</code> (2005–2025) across <strong>5 approved gauges</strong> with strong regional consistency (<code>Double Mass R² = 0.9979–0.9991</code> and homogeneous <code>Pettitt p ≥ 0.088</code> across all 5 series).
         </p>
-
-        <div class="callout callout-ok">
-          <svg class="callout-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-          <div>
-            <p data-lang="es"><strong>Formato CSV / XLSX para usuarios fuera de Colombia:</strong> además de las descargas directas de DHIME (<code>dhime.ideam.gov.co</code>), puedes importar cualquier serie pluviométrica diaria internacional en CSV o Excel usando las columnas mínimas <code>CodigoEstacion</code>, <code>NombreEstacion</code>, <code>Fecha</code> (<code>YYYY-MM-DD</code>) y <code>Valor</code> (en mm). El modo <em>Auto DHIME</em> detecta si el archivo omite días secos (0 mm) para no contarlos falsamente como datos faltantes.</p>
-            <p data-lang="en" hidden><strong>CSV / XLSX format for international users:</strong> in addition to direct DHIME downloads, you can import any daily rainfall series worldwide in CSV or Excel using the standard columns <code>CodigoEstacion</code>, <code>NombreEstacion</code>, <code>Fecha</code> (<code>YYYY-MM-DD</code>), and <code>Valor</code> (mm). <em>Auto DHIME</em> mode detects whether dry days (0 mm) are omitted so zero-rain days are never miscounted as missing data.</p>
-          </div>
-        </div>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th data-lang="es">Código</th><th data-lang="en" hidden>Code</th>
-                <th data-lang="es">Estación (Acacías)</th><th data-lang="en" hidden>Station (Acacías)</th>
-                <th class="num" data-lang="es">Peso inicial</th><th class="num" data-lang="en" hidden>Initial weight</th>
-                <th class="num" data-lang="es">Peso post-QC</th><th class="num" data-lang="en" hidden>Post-QC weight</th>
-                <th data-lang="es">Distribución ganadora</th><th data-lang="en" hidden>Best-fit model</th>
-                <th data-lang="es">Dictamen QC</th><th data-lang="en" hidden>QC Status</th>
+                <th data-lang="es">Estación IDEAM (R4 Orinoquía)</th><th data-lang="en" hidden>IDEAM Gauge (R4 Orinoquía)</th>
+                <th class="num" data-lang="es">Años vál.</th><th class="num" data-lang="en" hidden>Valid yr</th>
+                <th class="num" data-lang="es">Faltantes</th><th class="num" data-lang="en" hidden>Missing</th>
+                <th class="num">Thiessen</th>
+                <th data-lang="es">Distribución ganadora</th><th data-lang="en" hidden>Best-fit dist.</th>
+                <th class="num">P24h(100)</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td>35010020</td><td>ACACÍAS</td><td class="num">46.09%</td><td class="num">46.09%</td><td>EV-2 (Frechet)</td><td><span class="pill pill-ok">OK</span></td></tr>
-              <tr><td>35025110</td><td>LA LIBERTAD - AUT</td><td class="num">15.98%</td><td class="num">16.03%</td><td>EV-2 (Frechet)</td><td><span class="pill pill-ok">OK</span></td></tr>
-              <tr><td>35010060</td><td>EL TORO</td><td class="num">13.84%</td><td class="num">15.91%</td><td>Gamma 2P</td><td><span class="pill pill-ok">OK</span></td></tr>
-              <tr><td>35010070</td><td>GUAMAL</td><td class="num">12.24%</td><td class="num">12.24%</td><td>Gamma 2P</td><td><span class="pill pill-ok">OK</span></td></tr>
-              <tr><td>35010040</td><td>CAÑO HONDO</td><td class="num">8.07%</td><td class="num">8.07%</td><td>Log-Pearson III</td><td><span class="pill pill-ok">OK</span></td></tr>
-              <tr><td>35030030</td><td>SENA</td><td class="num">1.65%</td><td class="num">1.65%</td><td>Pearson III</td><td><span class="pill pill-ok">OK</span></td></tr>
-              <tr><td>35010150</td><td>YAGUARITO</td><td class="num">2.12%</td><td class="num">0.00%</td><td>—</td><td><span class="pill pill-err">&gt;15% (23.8%)</span></td></tr>
+              <tr class="row-highlight"><td>35180030</td><td>FUNDO NUEVO HUMAPO</td><td class="num">20</td><td class="num">6.8 %</td><td class="num">48.36 %</td><td>Gumbel (EV-1 Max)</td><td class="num">163.91 mm</td></tr>
+              <tr><td>35130010</td><td>LA PLATA</td><td class="num">39</td><td class="num">9.2 %</td><td class="num">34.99 %</td><td>Log-Normal 2P</td><td class="num">174.27 mm</td></tr>
+              <tr><td>35120010</td><td>PUERTO GAITÁN</td><td class="num">36</td><td class="num">11.0 %</td><td class="num">13.12 %</td><td>Log-Pearson III</td><td class="num">160.77 mm</td></tr>
+              <tr><td>35100020</td><td>CABUYARO</td><td class="num">40</td><td class="num">3.7 %</td><td class="num">3.51 %</td><td>Log-Normal 2P</td><td class="num">178.59 mm</td></tr>
+              <tr><td>35010010</td><td>PUERTO LÓPEZ - AUT</td><td class="num">37</td><td class="num">9.2 %</td><td class="num">0.01 %</td><td>Gamma 2P</td><td class="num">182.75 mm</td></tr>
+              <tr class="row-highlight"><td><strong>CUENCA</strong></td><td><strong><span data-lang="es">Isoyetas TPS × FRA (0.9124)</span><span data-lang="en" hidden>TPS Isohyets × ARF (0.9124)</span></strong></td><td class="num"><strong>17 com.</strong></td><td class="num">—</td><td class="num"><strong>100.0 %</strong></td><td><strong><span data-lang="es">Areal diseño</span><span data-lang="en" hidden>Areal design</span></strong></td><td class="num"><strong>151.22 mm</strong></td></tr>
             </tbody>
           </table>
         </div>
 
-        <div class="equation-box">
-          <p data-lang="es"><strong>Curvas IDF duales (Acacías, Isoyetas IDW × FRA = 0.9350, P24h(100) = 195.44 mm):</strong><br>
-          • <strong>Método 1 (AFH 24 h + Campos 1978 / Bell 1969):</strong> <span class="math-expr">i = (390.75 · T^0.1033) / t^0.5895</span> (<code>R² = 0.9834</code>)<br>
-          • <strong>Método 2 (Simplificado Regional INVIAS — R4 Orinoquía):</strong> <span class="math-expr">i = (571.47 · T^0.1700) / t^0.6300</span> (<code>R² = 1.0000</code>)</p>
-          <p data-lang="en" hidden><strong>Dual IDF Curves (Acacías, IDW Isohyets × ARF = 0.9350, P24h(100) = 195.44 mm):</strong><br>
-          • <strong>Method 1 (24 h FFA + Campos 1978 / Bell 1969):</strong> <span class="math-expr">i = (390.75 · T^0.1033) / t^0.5895</span> (<code>R² = 0.9834</code>)<br>
-          • <strong>Method 2 (Regional Simplified INVIAS — R4 Orinoquía):</strong> <span class="math-expr">i = (571.47 · T^0.1700) / t^0.6300</span> (<code>R² = 1.0000</code>)</p>
-        </div>
+        <div data-switcher>
+          <div class="switcher-bar" role="tablist" aria-label="Galería Hidrometeorología Paso 5">
+            <button type="button" class="switch-btn is-active" role="tab" aria-selected="true" data-target="s5-p1"><span data-lang="es">Mapas 3A y 3B (Thiessen e Isoyetas)</span><span data-lang="en" hidden>Maps 3A &amp; 3B (Thiessen &amp; Isohyets)</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s5-p2"><span data-lang="es">QA/QC Gantt y L-Momentos</span><span data-lang="en" hidden>QA/QC Gantt &amp; L-Moments</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s5-p3"><span data-lang="es">Curvas IDF Duales (Campos/Bell vs. INVIAS)</span><span data-lang="en" hidden>Dual IDF Curves (Campos/Bell vs. INVIAS)</span></button>
+          </div>
 
-        <div class="media-grid">
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar captura de interfaz del Paso 5">
-              <img src="assets/img/ui_step5.png" data-src-es="assets/img/ui_step5.png" data-src-en="assets/img/ui_step5_en.png" alt="Interfaz Qt6 de HydroTorrens — Pestaña 5 Estaciones e Hidrología" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Interfaz Paso 5:</strong> detección espacial CNE, filtro de entidad (IDEAM / convenios), importación DHIME y subpestañas QA/QC e IDF.</span>
-              <span data-lang="en" hidden><strong>Step 5 Interface:</strong> CNE spatial station search, agency filter, DHIME CSV/XLSX import, and QA/QC &amp; IDF subtabs.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 3A de Estaciones y Polígonos de Thiessen Acacías">
-              <img src="assets/img/map_3a_stations_thiessen.jpg" alt="Mapa 3A — Red de 6 estaciones IDEAM activas y Polígonos de Thiessen post-QC en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Mapa 3A (Acacías):</strong> red depurada de 6 estaciones activas y polígonos de Thiessen finales sobre mapa base VersaTiles Muted (y estación Yaguarito marcada como descartada).</span>
-              <span data-lang="en" hidden><strong>Map 3A (Acacías):</strong> quality-controlled 6-gauge network and final Thiessen polygons over VersaTiles Muted basemap (with rejected Yaguarito gauge flagged).</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Diagrama de Gantt QA/QC de Acacías">
-              <img src="assets/img/fig_qaqc_gantt.png" alt="Diagrama de Gantt de años válidos y ventana concurrente post-QC en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Gantt QA/QC (Acacías):</strong> disponibilidad anual y ventana común de 18 años válidos simultáneos tras excluir la estación con 23.8 % de faltantes.</span>
-              <span data-lang="en" hidden><strong>QA/QC Gantt (Acacías):</strong> annual data availability and 18-year concurrent window achieved after excluding the 23.8%-missing gauge.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Curvas IDF Método 1 Acacías">
-              <img src="assets/img/fig_idf_method1.png" alt="Curvas IDF de la cuenca Acacías — Método 1 AFH + Campos 1978 / Bell 1969" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Curvas IDF Método 1 (Acacías):</strong> desagregación continua Campos (1978) / Bell (1969) con transición exacta en <code>t = 60 min</code>.</span>
-              <span data-lang="en" hidden><strong>Method 1 IDF Curves (Acacías):</strong> continuous Campos (1978) / Bell (1969) disaggregation with exact continuity at <code>t = 60 min</code>.</span>
-            </figcaption>
-          </figure>
+          <div class="switch-panel" id="s5-p1">
+            <div class="media-grid">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa 3A Red IDEAM y Thiessen Post-QC">
+                  <img src="assets/img/map_3a_stations_thiessen.jpg" alt="Mapa 3A — Red de 5 estaciones IDEAM post-QC y Polígonos de Thiessen del Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Mapa 3A (Thiessen Post-QC):</strong> 5 estaciones activas sobre mapa base VersaTiles Muted con cobertura exacta del <code>100.0 %</code> y sin estaciones excluidas manualmente.</span>
+                  <span data-lang="en" hidden><strong>Map 3A (Post-QC Thiessen):</strong> 5 active gauges over VersaTiles Muted basemap with exact <code>100.0%</code> coverage and manually excluded gauges cleanly omitted.</span>
+                </figcaption>
+              </figure>
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa 3B Isoyetas TPS Tr=100 Río Yucao">
+                  <img src="assets/img/map_3b_isohyets.jpg" alt="Mapa 3B — Isoyetas TPS de precipitación máxima P24h para Tr = 100 años en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Mapa 3B (Isoyetas TPS, Tr = 100):</strong> media puntual zonal <code>165.74 mm</code> (rango <code>160.2–178.8 mm</code>), reducida por <code>FRA = 0.9124</code> a <code>151.22 mm</code> areales.</span>
+                  <span data-lang="en" hidden><strong>Map 3B (TPS Isohyets, Tr = 100):</strong> zonal point mean <code>165.74 mm</code> (range <code>160.2–178.8 mm</code>), scaled by <code>ARF = 0.9124</code> to <code>151.22 mm</code> areal depth.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s5-p2" hidden>
+            <div class="media-grid">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar diagrama Gantt QA/QC Río Yucao">
+                  <img src="assets/img/fig_qaqc_gantt.png" alt="Diagrama de Gantt de años válidos y ventana concurrente tras QA/QC IDEAM" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Diagrama Gantt QA/QC:</strong> trazabilidad visual de años válidos y huecos por estación; retirar las 2 estaciones &gt; 15 % amplió la ventana concurrente de <code>8 → 17 años</code>.</span>
+                  <span data-lang="en" hidden><strong>QA/QC Gantt Chart:</strong> visual traceability of valid years and gaps; rejecting the 2 gauges &gt; 15% missing expanded the common window from <code>8 → 17 yr</code>.</span>
+                </figcaption>
+              </figure>
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar diagrama de razones de L-momentos">
+                  <img src="assets/img/fig_lmoments.png" alt="Diagrama de razones de L-momentos de Hosking y Wallis en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Diagrama de L-Momentos (Hosking &amp; Wallis, 1997):</strong> diagnóstico geométrico complementario de asimetría (τ3) y curtosis (τ4) frente a familias teóricas de extremos.</span>
+                  <span data-lang="en" hidden><strong>L-Moments Ratio Diagram (Hosking &amp; Wallis, 1997):</strong> geometric diagnostic comparing sample L-skewness (τ3) and L-kurtosis (τ4) against theoretical extreme-value families.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s5-p3" hidden>
+            <div class="media-grid">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Curvas IDF Método 1 Campos y Bell">
+                  <img src="assets/img/fig_idf_method1.png" alt="Curvas IDF Método 1 (AFH + Campos 1978 / Bell 1969) del Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>IDF Método 1 (AFH + Campos/Bell con FRA):</strong> <code>i = 299.15 · T^0.1052 / t^0.5895</code> (<code>R² = 0.983</code>) — adopta la lluvia areal real de la cuenca.</span>
+                  <span data-lang="en" hidden><strong>IDF Method 1 (AFH + Campos/Bell with ARF):</strong> <code>i = 299.15 · T^0.1052 / t^0.5895</code> (<code>R² = 0.983</code>) — reflects the true areal watershed rainfall.</span>
+                </figcaption>
+              </figure>
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Curvas IDF Método 2 Regional INVIAS R4">
+                  <img src="assets/img/fig_idf_method2.png" alt="Curvas IDF Método 2 Regional INVIAS R4 Orinoquía" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>IDF Método 2 (INVIAS Regional R4, puntual sin FRA):</strong> <code>i = 515.39 · T^0.1700 / t^0.6300</code> — referencia conservadora para microcuencas (<code>i60,100 = 85.5 mm/h</code> vs. <code>45.4 mm/h</code>).</span>
+                  <span data-lang="en" hidden><strong>IDF Method 2 (INVIAS Regional R4, point without ARF):</strong> <code>i = 515.39 · T^0.1700 / t^0.6300</code> — conservative point reference for small catchments (<code>85.5</code> vs. <code>45.4 mm/h</code>).</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
         </div>
       </section>
 
       <!-- ================================================================
-           STEP 6: DESIGN DISCHARGES & UNIT HYDROGRAPHS
+           STEP 6: DESIGN FLOODS, SUBDIVISION DIAGNOSTIC & SEMI-DISTRIBUTED
            ================================================================ -->
       <section class="step-section" id="step-6">
         <div class="step-header">
@@ -790,22 +815,31 @@
             <span class="step-badge">06</span>
             <div>
               <h2>
-                <span data-lang="es">Paso 6 — Caudales de Diseño, Hidrogramas Unitarios y Exportación HEC-RAS / Iber</span>
-                <span data-lang="en" hidden>Step 6 — Design Discharges, Synthetic Unit Hydrographs &amp; HEC-RAS / Iber Export</span>
+                <span data-lang="es">Paso 6 — Caudales de Diseño, Diagnóstico de Subdivisión y Modo Semi-distribuido (HEC-HMS)</span>
+                <span data-lang="en" hidden>Step 6 — Design Floods, Subdivision Diagnostic &amp; Semi-Distributed Mode (HEC-HMS)</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Selección multicriterio por dominio físico, Bloques Alternos + SCS-CN, Hidrograma Compuesto Mixto y tablas Q(t) listas para modelación 2D.</p>
-              <p class="step-subtitle" data-lang="en" hidden>Physical-domain multi-criteria selection, Alternating Blocks + SCS-CN, Mixed Composite Hydrograph, and 2D-ready Q(t) CSV exports.</p>
+              <p class="step-subtitle" data-lang="es">Bloques Alternos + SCS-CN, matriz multicriterio HU, diagnóstico de 6 criterios, tránsito DAG Muskingum-Cunge y exportación .basin.</p>
+              <p class="step-subtitle" data-lang="en" hidden>Alternating Blocks + SCS-CN, multi-criteria UH matrix, 6-criteria subdivision diagnostic, Muskingum-Cunge DAG routing, and .basin export.</p>
             </div>
           </div>
-          <span class="pill pill-warn">A &gt; 2.5 km² → HU Clark</span>
+          <span class="pill pill-emerald">Nuevo v1.2 · Semi-distribuido</span>
         </div>
 
         <p class="prose" data-lang="es">
-          El Paso 6 hereda automáticamente el área, pendiente, <em>Tc</em>, <em>CN</em>, matriz <em>C(Tr)</em>, curva tiempo–área real del MDE y las curvas IDF del Paso 5. En el caso real de <strong>Acacías (<code>350.41 km²</code>)</strong>, el escudo de dominio físico advierte que el área supera ampliamente el límite clásico del Método Racional (<code>≤ 2.50 km²</code>) y que Bürkli-Ziegler subestima severamente (<code>78.0 m³/s</code> por el factor <code>(S/A)^0.25</code>). En consecuencia, el motor selecciona mediante puntaje multicriterio (<code>82.0/100</code>) el <strong>Hidrograma Unitario Instantáneo de Clark con curva tiempo–área real del MDE</strong> (<code>R = 1463.7 min</code>), contrastado con <strong>Snyder (USACE)</strong> y <strong>SCS/NRCS (PRF = 484)</strong>.
+          Al superar ampliamente <code>2.50 km²</code>, el Paso 6 descarta los métodos directos para el diseño definitivo y ejecuta los tres <strong>Hidrogramas Unitarios Sintéticos</strong> con balance exacto de masa SCS-CN sobre una tormenta de <code>72 h</code> (<code>Δt = 60 min</code>). La matriz multicriterio selecciona <strong><code>HU Clark (MDE real)</code> (<code>81.4 / 100</code>)</strong>. Paralelamente, el nuevo <strong>Diagnóstico Cuantitativo de Subdivisión</strong> evalúa 6 criterios físicos: en el Río Yucao arroja <strong><code>5 / 12</code></strong> (solo el criterio de escala espacial <code>A &gt; 50 km²</code> es crítico, mientras que el sesgo de Jensen de CN es apenas <code>+0.7 %</code> y la variación espacial de lluvia es <code>±3 %</code>).
         </p>
         <p class="prose" data-lang="en" hidden>
-          Step 6 automatically inherits area, slope, <em>Tc</em>, <em>CN</em>, <em>C(Tr)</em>, the DEM-derived time–area histogram, and Step 5 IDF curves. In the real <strong>Acacías case (<code>350.41 km²</code>)</strong>, the physical domain safeguard flags that the basin far exceeds the Rational Method limit (<code>≤ 2.50 km²</code>) and that Bürkli-Ziegler severely underestimates peak flow (<code>78.0 m³/s</code> due to <code>(S/A)^0.25</code>). Accordingly, the multi-criteria selector (<code>82.0/100</code>) adopts the <strong>DEM-derived Clark Instantaneous Unit Hydrograph</strong> (<code>R = 1463.7 min</code>), cross-checked against <strong>Snyder (USACE)</strong> and <strong>SCS/NRCS (PRF = 484)</strong>.
+          Since watershed area far exceeds <code>2.50 km²</code>, Step 6 discards direct formulas for structural design and runs three <strong>Synthetic Unit Hydrographs</strong> with exact SCS-CN mass conservation over a <code>72 h</code> storm (<code>Δt = 60 min</code>). The multi-criteria matrix selects <strong><code>DEM-derived Clark IUH</code> (<code>81.4 / 100</code>)</strong>. In parallel, the new <strong>Quantitative Subdivision Diagnostic</strong> scores 6 physical criteria: Yucao scores <strong><code>5 / 12</code></strong> (only spatial scale <code>A &gt; 50 km²</code> triggers subdivision, while SCS-CN Jensen bias is just <code>+0.7%</code> and spatial rainfall varies by only <code>±3%</code>).
         </p>
+
+        <div class="callout callout-warn">
+          <div data-lang="es">
+            <strong>Lección clave de hidrología aplicada (Agregado Calibrado vs. Semi-distribuido en planicies):</strong> al activar el Modo Semi-distribuido (5 subcuencas, 3 tramos Muskingum-Cunge, <code>CN = 59.5–60.4</code>), el cierre arroja <code>Q100 = 871.88 m³/s</code> frente a <code>539.72 m³/s</code> del <code>HU Clark</code> calibrado (y <code>515.1 m³/s</code> observados). ¿Por qué? El propio motor dispara la <strong>Alerta hidráulica de planicie</strong>: los tramos <code>R1 (y_ref = 8.7 m)</code> y <code>R2 (y_ref = 5.5 m)</code> confinan toda la creciente en un cauce trapezoidal simple sin desborde lateral hacia vegas y esteros. Esto confirma el principio de parsimonia (Beven, 2012; Reed et al., 2004): <strong>en cuencas homogéneas de llanura con un único aforo de salida, el modelo agregado calibrado (Clark MDE) supera al semi-distribuido sin calibrar</strong>. El semi-distribuido sí es indispensable cuando hay fuerte contraste espacial (ΔCN &gt; 10–15, contraste urbano/natural), aforos internos o exportación del archivo <code>.basin</code> a <strong>HEC-HMS</strong> con secciones compuestas / <em>Modified Puls</em>.
+          </div>
+          <div data-lang="en" hidden>
+            <strong>Key applied-hydrology takeaway (Calibrated Lumped vs. Semi-Distributed on floodplains):</strong> enabling Semi-Distributed Mode (5 subbasins, 3 Muskingum-Cunge reaches, <code>CN = 59.5–60.4</code>) yields <code>Q100 = 871.88 m³/s</code> versus <code>539.72 m³/s</code> for calibrated <code>DEM Clark IUH</code> (and <code>515.1 m³/s</code> observed). Why? The engine itself triggers the <strong>Floodplain Hydraulic Alert</strong>: reaches <code>R1 (y_ref = 8.7 m)</code> and <code>R2 (y_ref = 5.5 m)</code> confine floodwater inside a simple trapezoidal channel without overbank floodplain storage. This illustrates the parsimony principle (Beven, 2012; Reed et al., 2004): <strong>on homogeneous floodplain basins with a single outlet gauge, a calibrated lumped DEM Clark model outperforms an uncalibrated semi-distributed model</strong>. Semi-distributed modeling becomes essential under strong spatial heterogeneity (ΔCN &gt; 10–15, urban-natural contrast), internal control points, or when exporting the <code>.basin</code> file to <strong>HEC-HMS</strong> with compound cross-sections / <em>Modified Puls</em> storage.
+          </div>
+        </div>
 
         <div class="table-wrap">
           <table>
@@ -814,72 +848,174 @@
                 <th class="num">Tr (yr)</th>
                 <th class="num">P tot (mm)</th>
                 <th class="num">Pe SCS (mm)</th>
-                <th class="num" data-lang="es">Q Clark (m³/s) [Adoptado]</th><th class="num" data-lang="en" hidden>Q Clark (m³/s) [Adopted]</th>
-                <th class="num">Q Snyder (m³/s)</th>
-                <th class="num">Q SCS 484 (m³/s)</th>
+                <th class="num" data-lang="es">HU Clark Cal. [Adoptado]</th><th class="num" data-lang="en" hidden>Cal. Clark IUH [Adopted]</th>
+                <th class="num" data-lang="es">Envolvente IC-95 % obs.</th><th class="num" data-lang="en" hidden>Obs. 95% CI Envelope</th>
+                <th class="num">Semi-dist. (5 subc.)</th>
                 <th class="num">Vol (hm³)</th>
-                <th data-lang="es">Aplicación (INVIAS / RAS)</th><th data-lang="en" hidden>Hydraulic Application (INVIAS / RAS)</th>
+                <th data-lang="es">Aplicación (INVIAS / RAS)</th><th data-lang="en" hidden>Hydraulic Use (INVIAS / RAS)</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td class="num">2</td><td class="num">196.1</td><td class="num">114.9</td><td class="num"><strong>237.4</strong></td><td class="num">298.5</td><td class="num">416.9</td><td class="num">40.26</td><td><span data-lang="es">Drenaje menor / manejo en obra</span><span data-lang="en" hidden>Minor drainage / dewatering</span></td></tr>
-              <tr class="row-highlight"><td class="num">10</td><td class="num">231.5</td><td class="num">146.5</td><td class="num"><strong>301.5</strong></td><td class="num">379.3</td><td class="num">526.4</td><td class="num">51.34</td><td><span data-lang="es">Colectores secundarios (RAS)</span><span data-lang="en" hidden>Secondary storm sewers (RAS)</span></td></tr>
-              <tr><td class="num">25</td><td class="num">254.5</td><td class="num">167.4</td><td class="num"><strong>345.0</strong></td><td class="num">433.6</td><td class="num">601.5</td><td class="num">58.67</td><td><span data-lang="es">Alcantarillas vías primarias (INVIAS)</span><span data-lang="en" hidden>Primary highway culverts (INVIAS)</span></td></tr>
-              <tr class="row-highlight"><td class="num">50</td><td class="num">273.4</td><td class="num">184.8</td><td class="num"><strong>381.5</strong></td><td class="num">479.0</td><td class="num">664.6</td><td class="num">64.77</td><td><span data-lang="es">Box-culverts mayores y pontones</span><span data-lang="en" hidden>Major box culverts &amp; small bridges</span></td></tr>
-              <tr class="row-highlight"><td class="num">100</td><td class="num">293.7</td><td class="num">203.7</td><td class="num"><strong>421.1</strong></td><td class="num">528.1</td><td class="num">733.0</td><td class="num">71.38</td><td><span data-lang="es">Puentes, jarillones y amenaza (POMCA)</span><span data-lang="en" hidden>Bridges, levees &amp; flood hazard</span></td></tr>
+              <tr><td class="num">2</td><td class="num">166.6</td><td class="num">66.0</td><td class="num"><strong>267.25</strong></td><td class="num">281.60</td><td class="num">407.36</td><td class="num">152.34</td><td><span data-lang="es">Drenaje menor / manejo temporal</span><span data-lang="en" hidden>Minor drainage / dewatering</span></td></tr>
+              <tr class="row-highlight"><td class="num">10</td><td class="num">197.4</td><td class="num">89.3</td><td class="num"><strong>361.50</strong></td><td class="num">422.80</td><td class="num">566.97</td><td class="num">206.05</td><td><span data-lang="es">Colectores pluviales (RAS)</span><span data-lang="en" hidden>Storm sewers (RAS)</span></td></tr>
+              <tr><td class="num">25</td><td class="num">217.4</td><td class="num">105.2</td><td class="num"><strong>425.77</strong></td><td class="num">499.30</td><td class="num">676.64</td><td class="num">242.64</td><td><span data-lang="es">Alcantarillas vías primarias (INVIAS)</span><span data-lang="en" hidden>Primary highway culverts</span></td></tr>
+              <tr class="row-highlight"><td class="num">50</td><td class="num">233.8</td><td class="num">118.6</td><td class="num"><strong>480.08</strong></td><td class="num">556.20</td><td class="num">769.28</td><td class="num">273.56</td><td><span data-lang="es">Box-culverts mayores y pontones</span><span data-lang="en" hidden>Major box culverts &amp; small bridges</span></td></tr>
+              <tr class="row-highlight"><td class="num">100</td><td class="num">251.5</td><td class="num">133.3</td><td class="num"><strong>539.72</strong></td><td class="num"><strong>612.80</strong></td><td class="num">871.88</td><td class="num">307.52</td><td><span data-lang="es">Puentes, jarillones y amenaza 2D</span><span data-lang="en" hidden>Bridges, levees &amp; 2D flood hazard</span></td></tr>
+              <tr><td class="num">500</td><td class="num">297.9</td><td class="num">173.2</td><td class="num"><strong>701.24</strong></td><td class="num">740.50</td><td class="num">1150.62</td><td class="num">399.38</td><td><span data-lang="es">Verificación gálibo y socavación</span><span data-lang="en" hidden>Freeboard &amp; extreme scour check</span></td></tr>
             </tbody>
           </table>
         </div>
 
+        <div data-switcher>
+          <div class="switcher-bar" role="tablist" aria-label="Galería Paso 6 Caudales y Semi-distribuido">
+            <button type="button" class="switch-btn is-active" role="tab" aria-selected="true" data-target="s6-p1"><span data-lang="es">Mapas 4A y 4B (Síntesis y Subcuencas)</span><span data-lang="en" hidden>Maps 4A &amp; 4B (Synthesis &amp; Subbasins)</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s6-p2"><span data-lang="es">Hietograma e Hidrogramas Q(t)</span><span data-lang="en" hidden>Hyetograph &amp; Flood Hydrographs</span></button>
+            <button type="button" class="switch-btn" role="tab" aria-selected="false" data-target="s6-p3"><span data-lang="es">Agregado vs. Semi-distribuido</span><span data-lang="en" hidden>Lumped vs. Semi-Distributed</span></button>
+          </div>
+
+          <div class="switch-panel" id="s6-p1">
+            <div class="media-grid">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa 4A Síntesis de Caudales Río Yucao">
+                  <img src="assets/img/map_4a_design_synthesis.jpg" alt="Mapa 4A — Mapa síntesis de caudales de diseño del Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Mapa 4A (Síntesis de Caudales):</strong> cuenca aportante, red hídrica, cauce principal y resumen de caudales en el punto de cierre.</span>
+                  <span data-lang="en" hidden><strong>Map 4A (Design Flood Synthesis):</strong> contributing basin, stream network, main stem, and outlet discharge summary plate.</span>
+                </figcaption>
+              </figure>
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Mapa 4B Subcuencas Semi-distribuidas Río Yucao">
+                  <img src="assets/img/map_4b_semidistributed.jpg" alt="Mapa 4B — Partición D8 en 5 subcuencas, nodos J1–J4 y tramos DAG del Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Mapa 4B (Semi-distribuido, 400 DPI):</strong> 5 subcuencas exactas (<code>Sub1–Sub5</code>, <code>CN = 60</code>), confluencias <code>J1, J2, J4</code> y tramo <code>R1 (55.0 km)</code>.</span>
+                  <span data-lang="en" hidden><strong>Map 4B (Semi-Distributed, 400 DPI):</strong> 5 exact D8 subbasins (<code>Sub1–Sub5</code>, <code>CN = 60</code>), junctions <code>J1, J2, J4</code>, and reach <code>R1 (55.0 km)</code>.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s6-p2" hidden>
+            <div class="media-grid">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Hietograma Bloques Alternos Río Yucao">
+                  <img src="assets/img/fig_hyetograph_blocks.png" alt="Hietograma de diseño Bloques Alternos y lluvia efectiva SCS-CN en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Hietograma de Bloques Alternos (72 h):</strong> lluvia total <code>P(t)</code>, efectiva <code>Pe(t)</code> tras SCS-CN (<code>CN = 63.25</code>) y centroide temporal (<code>36.87 h</code>).</span>
+                  <span data-lang="en" hidden><strong>Alternating Blocks Hyetograph (72 h):</strong> total <code>P(t)</code>, effective <code>Pe(t)</code> after SCS-CN losses (<code>CN = 63.25</code>), and temporal centroid (<code>36.87 h</code>).</span>
+                </figcaption>
+              </figure>
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar Hidrogramas de crecida Q(t) Río Yucao">
+                  <img src="assets/img/fig_flood_hydrographs.png" alt="Hidrogramas de crecida Q(t) HU Clark, Snyder y SCS en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Hidrogramas de crecida Q(t):</strong> <code>HU Clark</code> calibrado (<code>539.7 m³/s</code>, <code>tp = 105 h</code>), exportable como CSV directo para HEC-RAS 2D o Iber.</span>
+                  <span data-lang="en" hidden><strong>Flood Hydrographs Q(t):</strong> calibrated <code>Clark IUH</code> (<code>539.7 m³/s</code>, <code>tp = 105 h</code>), directly exportable to CSV for HEC-RAS 2D or Iber.</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="switch-panel" id="s6-p3" hidden>
+            <div class="media-grid media-grid-1">
+              <figure class="fig-frame">
+                <button type="button" class="fig-btn" aria-label="Ampliar comparativa Agregado vs Semi-distribuido Río Yucao">
+                  <img src="assets/img/fig_semidist_compare.png" alt="Comparativa de hidrogramas Agregado HU Clark vs Semi-distribuido DAG en el Río Yucao" loading="lazy">
+                </button>
+                <figcaption>
+                  <span data-lang="es"><strong>Agregado vs. Semi-distribuido (Tr = 100 años):</strong> visualiza el efecto de la falta de laminación lateral en cauce trapezoidal simple (<code>871.9</code> vs. <code>539.7 m³/s</code>).</span>
+                  <span data-lang="en" hidden><strong>Lumped vs. Semi-Distributed (Tr = 100 yr):</strong> visualizes how single-channel trapezoidal routing without overbank storage elevates the peak (<code>871.9</code> vs. <code>539.7 m³/s</code>).</span>
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           STEP 7 (OPTIONAL): HYDROMETRIC FLOW CALIBRATION & VALIDATION
+           ================================================================ -->
+      <section class="step-section" id="step-7">
+        <div class="step-header">
+          <div class="step-title-group">
+            <span class="step-badge">07</span>
+            <div>
+              <h2>
+                <span data-lang="es">Paso 7 (Opcional) — Calibración y Validación Hidrométrica con Aforos Observados</span>
+                <span data-lang="en" hidden>Step 7 (Optional) — Hydrometric Flow Calibration &amp; Validation with Observed Gauges</span>
+              </h2>
+              <p class="step-subtitle" data-lang="es">Detección automática de temporalidad DHIME/genérica, AFH de caudales (11 dist. + IC-95 %), Moriasi/Gupta y optimización física acotada.</p>
+              <p class="step-subtitle" data-lang="en" hidden>Automatic DHIME/generic temporality detection, 11-distribution flood FFA + 95% CI, Moriasi/Gupta metrics, and physically bounded calibration.</p>
+            </div>
+          </div>
+          <span class="pill pill-emerald">Nuevo v1.2 · KGE 0.909 · NSE 0.977</span>
+        </div>
+
         <p class="prose" data-lang="es">
-          Usa el botón <strong>CSV Q(t) HEC-RAS/Iber</strong> para exportar las series temporales de hidrogramas de todos los periodos de retorno en columnas limpias (<code>time_h</code>, <code>Q_clark</code>, <code>Q_snyder</code>, <code>Q_scs</code> y, en cuencas mixtas, <code>Q_total = Q_nat + Q_urb(t − Δt)</code>) listas para ingresar como condición de frontera en HEC-RAS 2D o Iber.
+          Cuando dispones de una estación limnimétrica o limnigráfica en la salida (<code>Out</code>) o en un nodo interno (<code>J1..Jn</code>), el <strong>Paso 7</strong> cierra el ciclo científico del estudio. Carga un archivo CSV o Excel (formato <strong>DHIME IDEAM</strong> o tabla genérica internacional <code>Fecha, Caudal</code>): el motor identifica automáticamente la temporalidad de la serie (<em>Caudal máximo instantáneo</em>, <em>máximo diario</em>, <em>medio diario</em>, <em>máximo mensual</em> o <em>AMS</em>), depura años incompletos y valores atípicos bajos <strong>MGBT (USGS Bulletin 17C)</strong>, evalúa tendencia <strong>Mann-Kendall + pendiente de Theil-Sen</strong> y homogeneidad <strong>Pettitt (1979)</strong>, ajusta las <strong>11 distribuciones de valores extremos</strong> con intervalos de confianza Bootstrap al 95 %, y calibra <code>CN (±8)</code> y almacenamiento <code>Clark ρ / SCS PRF</code> dentro de límites físicamente realistas.
         </p>
         <p class="prose" data-lang="en" hidden>
-          Click <strong>Q(t) CSV (HEC-RAS/Iber)</strong> to export full flood hydrograph time series for all return periods in clean columns (<code>time_h</code>, <code>Q_clark</code>, <code>Q_snyder</code>, <code>Q_scs</code> and, for mixed basins, <code>Q_total = Q_nat + Q_urb(t − Δt)</code>) ready as boundary conditions in HEC-RAS 2D or Iber.
+          Whenever observed streamgauge data are available at the outlet (<code>Out</code>) or an internal junction (<code>J1..Jn</code>), <strong>Step 7</strong> closes the scientific validation loop. Load any CSV or Excel discharge file (<strong>IDEAM DHIME</strong> or generic international <code>Date, Discharge</code> table): the engine automatically detects series temporality (<em>instantaneous peak</em>, <em>daily max</em>, <em>daily mean</em>, <em>monthly max</em>, or <em>AMS</em>), screens incomplete years and <strong>USGS Bulletin 17C MGBT</strong> low outliers, tests stationarity via <strong>Mann-Kendall + Theil-Sen slope</strong> and <strong>Pettitt (1979)</strong> homogeneity, fits <strong>11 extreme-value distributions</strong> with parametric Bootstrap 95% confidence intervals, and optimizes <code>CN (±8)</code> and storage (<code>Clark ρ / SCS PRF</code>) within physically realistic bounds.
         </p>
 
-        <div class="media-grid">
+        <div class="kpi-strip">
+          <div class="kpi-box"><span class="kpi-lbl" data-lang="es">Serie AMS válida (35127020)</span><span class="kpi-lbl" data-lang="en" hidden>Valid AMS (Gauge 35127020)</span><span class="kpi-val">41 años</span></div>
+          <div class="kpi-box"><span class="kpi-lbl" data-lang="es">Gumbel Q100 obs. (IC-95 %)</span><span class="kpi-lbl" data-lang="en" hidden>Observed Gumbel Q100 (95% CI)</span><span class="kpi-val">515.1 m³/s</span></div>
+          <div class="kpi-box"><span class="kpi-lbl" data-lang="es">Sesgo HU Clark (PBIAS)</span><span class="kpi-lbl" data-lang="en" hidden>Clark IUH Bias (PBIAS)</span><span class="kpi-val">+0.2 %</span></div>
+          <div class="kpi-box"><span class="kpi-lbl" data-lang="es">Eficiencia KGE / NSE</span><span class="kpi-lbl" data-lang="en" hidden>KGE / NSE Efficiency</span><span class="kpi-val">0.909 / 0.977</span></div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-lang="es">Modelo lluvia–escorrentía (Río Yucao · Nodo Out)</th><th data-lang="en" hidden>Rainfall–Runoff Model (Yucao River · Outlet)</th>
+                <th class="num">Q10 (m³/s)</th>
+                <th class="num">Q100 (m³/s)</th>
+                <th class="num">PBIAS</th>
+                <th class="num">KGE</th>
+                <th class="num">NSE</th>
+                <th class="num">RMSE</th>
+                <th class="num" data-lang="es">En IC-95 %</th><th class="num" data-lang="en" hidden>In 95% CI</th>
+                <th data-lang="es">Dictamen Moriasi</th><th data-lang="en" hidden>Moriasi Rating</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row-highlight"><td><strong><span data-lang="es">HU Clark MDE real (CN=63.25, R=6700 min)</span><span data-lang="en" hidden>DEM Clark IUH (CN=63.25, R=6700 min)</span></strong></td><td class="num"><strong>361.5</strong></td><td class="num"><strong>539.7</strong></td><td class="num"><strong>+0.2 %</strong></td><td class="num"><strong>0.909</strong></td><td class="num"><strong>0.977</strong></td><td class="num"><strong>13.1</strong></td><td class="num"><strong>6/6 (100 %)</strong></td><td><span class="pill pill-emerald"><span data-lang="es">Muy Bueno</span><span data-lang="en" hidden>Very Good</span></span></td></tr>
+              <tr><td>HU SCS / NRCS (PRF = 201)</td><td class="num">475.4</td><td class="num">709.0</td><td class="num">+31.7 %</td><td class="num">0.465</td><td class="num">−1.378</td><td class="num">132.1</td><td class="num">0/6 (0 %)</td><td><span data-lang="es">Satisfactorio</span><span data-lang="en" hidden>Satisfactory</span></td></tr>
+              <tr><td><span data-lang="es">Semi-distribuido (5 subcuencas, sin planicie)</span><span data-lang="en" hidden>Semi-distributed (5 subbasins, channel-only)</span></td><td class="num">567.0</td><td class="num">871.9</td><td class="num">+58.6 %</td><td class="num">−0.041</td><td class="num">−7.166</td><td class="num">244.8</td><td class="num">0/6 (0 %)</td><td><span data-lang="es">Requiere calibración</span><span data-lang="en" hidden>Needs calibration</span></td></tr>
+              <tr><td>HU Snyder (USACE, sin calibrar)</td><td class="num">1088.3</td><td class="num">1629.4</td><td class="num">+202.0 %</td><td class="num">−2.068</td><td class="num">−92.42</td><td class="num">827.9</td><td class="num">0/6 (0 %)</td><td><span data-lang="es">Requiere calibración</span><span data-lang="en" hidden>Needs calibration</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout-tip">
+          <div data-lang="es">
+            <strong>Lectura estadística avanzada del Río Yucao (35127020, 1980–2023):</strong> las 5 mejores distribuciones (<em>Gumbel 515.1, Log-Normal 3P 522.8, EV-2 516.0, GEV 516.0 y Log-Pearson III 518.5 m³/s</em>) coinciden en una banda extraordinaria de <code>±0.8 %</code>, ganando Gumbel por máxima parsimonia (<code>AIC = 468.2</code>; L-momentos <code>τ3 = 0.184, τ4 = 0.181</code>). Aunque la lluvia 24 h del Paso 5 es estacionaria, <strong>Pettitt detecta un posible salto al alza en el caudal en 1989 (<code>p = 0.0327</code>, Sen = <code>+13.5 m³/s/década</code>)</strong>, compatible con la expansión ganadera de la Altillanura. Al pulsar <strong>Aplicar parámetros calibrados al Paso 6</strong> y regenerar los informes, la <strong>Sección 9</strong> se anexa automáticamente a <code>reporte_caudales_diseno.html</code> y la envolvente conservadora de la Sección 6 pasa a usar el <strong>IC-95 % observado (<code>612.8 m³/s</code>)</strong> en lugar de Snyder sin calibrar.
+          </div>
+          <div data-lang="en" hidden>
+            <strong>Advanced statistical reading of Yucao River (35127020, 1980–2023):</strong> the top 5 flood distributions (<em>Gumbel 515.1, Log-Normal 3P 522.8, EV-2 516.0, GEV 516.0, Log-Pearson III 518.5 m³/s</em>) converge within an exceptional <code>±0.8%</code> band, with Gumbel winning by parsimony (<code>AIC = 468.2</code>; L-moments <code>τ3 = 0.184, τ4 = 0.181</code>). While Step 5 24 h rainfall is stationary, <strong>Pettitt detects a potential upward shift in discharge around 1989 (<code>p = 0.0327</code>, Sen = <code>+13.5 m³/s/decade</code>)</strong>, consistent with savanna pasture expansion. Clicking <strong>Apply calibrated parameters to Step 6</strong> and regenerating reports automatically appends <strong>Section 9</strong> to <code>reporte_caudales_diseno.html</code> and switches Section 6's upper verification envelope to the <strong>observed 95% CI upper bound (<code>612.8 m³/s</code>)</strong> instead of uncalibrated Snyder.
+          </div>
+        </div>
+
+        <div class="media-grid media-grid-1">
           <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar captura de interfaz del Paso 6">
-              <img src="assets/img/ui_step6.png" data-src-es="assets/img/ui_step6.png" data-src-en="assets/img/ui_step6_en.png" alt="Interfaz Qt6 de HydroTorrens — Pestaña 6 Caudales de Diseño" loading="lazy">
+            <button type="button" class="fig-btn" aria-label="Ampliar gráfico de Calibración Hidrométrica Río Yucao">
+              <img src="assets/img/fig_flow_calibration.png" alt="Calibración hidrométrica Río Yucao: serie AMS 1980–2023 con Sen/Pettitt y curvas Q(Tr) + IC-95% frente a modelos Paso 6" loading="lazy">
             </button>
             <figcaption>
-              <span data-lang="es"><strong>Interfaz Paso 6:</strong> parámetros de métodos directos, Hidrogramas Unitarios (SCS PRF / Snyder / Clark), Hidrograma Compuesto Mixto y exportaciones CSV/HTML.</span>
-              <span data-lang="en" hidden><strong>Step 6 Interface:</strong> direct method controls, Synthetic Unit Hydrographs (SCS PRF / Snyder / Clark), Mixed Composite toggle, and CSV/HTML exports.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Mapa 4A Síntesis de Caudales de Diseño Acacías">
-              <img src="assets/img/map_4a_design_synthesis.jpg" alt="Mapa 4A — Mapa síntesis de la cuenca Acacías y caudales de diseño en el cierre" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Mapa 4A (Acacías):</strong> lámina síntesis de cuenca aportante, cauce principal y resumen de caudales de diseño en el punto de cierre.</span>
-              <span data-lang="en" hidden><strong>Map 4A (Acacías):</strong> synthesis plate showing contributing watershed, main channel, and adopted design discharge summary at the outlet.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Hietograma de Bloques Alternos Acacías">
-              <img src="assets/img/fig_hyetograph_blocks.png" alt="Hietograma de diseño por Bloques Alternos y lluvia efectiva SCS-CN en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Hietograma de Bloques Alternos (Acacías):</strong> lluvia total P(t), efectiva Pe(t) tras pérdidas SCS-CN (CN = 72.66), acumuladas y centroide temporal para Tr = 10, 50 y 100 años.</span>
-              <span data-lang="en" hidden><strong>Alternating Blocks Hyetograph (Acacías):</strong> total P(t), effective Pe(t) after SCS-CN losses (CN = 72.66), cumulative curves, and temporal centroid for Tr = 10, 50, and 100 yr.</span>
-            </figcaption>
-          </figure>
-          <figure class="fig-frame">
-            <button type="button" class="fig-btn" aria-label="Ampliar Hidrogramas de crecida Q(t) Acacías">
-              <img src="assets/img/fig_flood_hydrographs.png" alt="Hidrogramas de crecida Q(t) Clark, Snyder y SCS acoplados a Pe(t) en Acacías" loading="lazy">
-            </button>
-            <figcaption>
-              <span data-lang="es"><strong>Hidrogramas de crecida Q(t) (Acacías):</strong> contraste Clark MDE (421.1 m³/s), Snyder (528.1 m³/s) y SCS PRF=484 (733.0 m³/s) acoplados al hietograma efectivo.</span>
-              <span data-lang="en" hidden><strong>Flood Hydrographs Q(t) (Acacías):</strong> DEM Clark (421.1 m³/s), Snyder (528.1 m³/s), and SCS PRF=484 (733.0 m³/s) coupled to the effective hyetograph.</span>
+              <span data-lang="es"><strong>Calibración Hidrométrica (Estación 35127020 — Campamento Yucao):</strong> (izquierda) serie AMS de 41 años con pendiente Theil-Sen (<code>+13.5 m³/s/déc.</code>) y punto de cambio Pettitt (1989); (derecha) curva Gumbel observada + banda IC-95 % contrastada frente a <code>HU Clark</code> calibrado (<code>PBIAS +0.2 %</code>, <code>KGE 0.909</code>), SCS y Semi-distribuido.</span>
+              <span data-lang="en" hidden><strong>Hydrometric Calibration (Gauge 35127020 — Campamento Yucao):</strong> (left) 41-year AMS series with Theil-Sen slope (<code>+13.5 m³/s/dec</code>) and Pettitt change point (1989); (right) observed Gumbel frequency curve + 95% CI band compared against calibrated <code>Clark IUH</code> (<code>PBIAS +0.2%</code>, <code>KGE 0.909</code>), SCS, and Semi-distributed models.</span>
             </figcaption>
           </figure>
         </div>
       </section>
 
       <!-- ================================================================
-           TROUBLESHOOTING MATRIX (SEARCHABLE + FILTERABLE BY STEP)
+           TROUBLESHOOTING MATRIX (SEARCHABLE + FILTERABLE BY STEP 1..7)
            ================================================================ -->
       <section class="step-section" id="troubleshooting">
         <div class="step-header">
@@ -890,8 +1026,8 @@
                 <span data-lang="es">Diagnóstico de fallas frecuentes, causas físicas y soluciones</span>
                 <span data-lang="en" hidden>Frequent errors, technical causes &amp; verified solutions</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Filtra por paso o busca un síntoma (ej. EPSG:4326, SAGA, confluencia, Overpass, 15 %, SWMM, Bürkli).</p>
-              <p class="step-subtitle" data-lang="en" hidden>Filter by step or search a symptom (e.g. EPSG:4326, SAGA, confluence, Overpass, 15%, SWMM, Bürkli).</p>
+              <p class="step-subtitle" data-lang="es">Filtra por paso (01–07) o busca un síntoma (ej. EPSG:4326, SAGA, Manning, ámbar, planicie, Fuller, Google Drive).</p>
+              <p class="step-subtitle" data-lang="en" hidden>Filter by step (01–07) or search a symptom (e.g., EPSG:4326, SAGA, Manning, amber, floodplain, Fuller, Google Drive).</p>
             </div>
           </div>
         </div>
@@ -906,6 +1042,7 @@
             <button type="button" class="switch-btn" data-step-filter="4">04</button>
             <button type="button" class="switch-btn" data-step-filter="5">05</button>
             <button type="button" class="switch-btn" data-step-filter="6">06</button>
+            <button type="button" class="switch-btn" data-step-filter="7">07</button>
           </div>
         </div>
 
@@ -916,10 +1053,10 @@
               <h3 class="trouble-title" data-lang="en" hidden>Extreme slopes (&gt; 1000%) or wrong areas</h3>
               <span class="pill pill-err"><span data-lang="es">Paso 01</span><span data-lang="en" hidden>Step 01</span></span>
             </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> El MDE está en coordenadas geográficas (<code>EPSG:4326</code>, grados) mientras la elevación Z está en metros; GDAL calcula ΔZ/ΔX mezclando metros con grados.</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> The DEM is in geographic degrees (<code>EPSG:4326</code>) while Z is in meters; GDAL computes ΔZ/ΔX mixing meters and degrees.</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Reproyecta el MDE antes con <em>Combar (Reproyectar)</em> a un CRS proyectado en metros (<code>EPSG:9377</code> o zona UTM) y recárgalo en el Paso 1.</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Reproject the DEM via <em>Warp (Reproject)</em> to a metric projected CRS (local UTM or <code>EPSG:9377</code>) and reload it in Step 1.</p>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> El MDE está en grados (<code>EPSG:4326</code>) mientras la elevación Z está en metros.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> The DEM is in geographic degrees (<code>EPSG:4326</code>) while Z is in meters.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Reproyecta el MDE con <em>Combar (Reproyectar)</em> a un CRS proyectado en metros (<code>EPSG:9377</code> o UTM local) antes del Paso 1.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Reproject the DEM via <em>Warp (Reproject)</em> to a metric CRS (local UTM or <code>EPSG:9377</code>) before running Step 1.</p>
           </article>
 
           <article class="trouble-item" data-step="1">
@@ -928,106 +1065,130 @@
               <h3 class="trouble-title" data-lang="en" hidden>"Algorithm sagang not found" error</h3>
               <span class="pill pill-err"><span data-lang="es">Paso 01</span><span data-lang="en" hidden>Step 01</span></span>
             </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> El complemento <em>Processing Saga NextGen Provider</em> no está instalado o la ruta a <code>saga_cmd.exe</code> no está configurada en QGIS 4.</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> <em>Processing Saga NextGen Provider</em> is missing or the path to <code>saga_cmd.exe</code> is not configured in QGIS 4.</p>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Falta <em>Processing Saga NextGen Provider</em> o la ruta a <code>saga_cmd.exe</code> no está configurada.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> <em>Processing Saga NextGen Provider</em> is missing or <code>saga_cmd.exe</code> path is unset.</p>
             <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Instala <em>Processing Saga NextGen Provider</em>, apunta a tu carpeta SAGA en <em>Opciones → Procesos → Proveedores → SAGANG</em> y reinicia QGIS.</p>
             <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Install <em>Processing Saga NextGen Provider</em>, set the SAGA folder under <em>Options → Processing → Providers → SAGANG</em>, and restart QGIS.</p>
-          </article>
-
-          <article class="trouble-item" data-step="1">
-            <div class="trouble-top">
-              <h3 class="trouble-title" data-lang="es">Red hídrica demasiado densa en MDE fino (1–3 m)</h3>
-              <h3 class="trouble-title" data-lang="en" hidden>Over-extracted drainage network on fine DEM (1–3 m)</h3>
-              <span class="pill pill-warn"><span data-lang="es">Paso 01</span><span data-lang="en" hidden>Step 01</span></span>
-            </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Usar umbral Strahler 3 o 4 en un MDE LiDAR/dron de 1 m extrae surcos efímeros y bordillos viales (<code>Dd &gt; 15 km/km²</code>).</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Using Strahler threshold 3–4 on a 1 m LiDAR/UAV DEM extracts micro-rills and street curbs (<code>Dd &gt; 15 km/km²</code>).</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Sube el <em>Umbral Orden de Strahler</em> a <code>7</code> (o sigue la sugerencia automática de HydroTorrens al seleccionar la capa MDE).</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Raise the <em>Strahler Order Threshold</em> to <code>7</code> (or follow HydroTorrens' automatic resolution hint when selecting the DEM).</p>
           </article>
 
           <article class="trouble-item" data-step="2">
             <div class="trouble-top">
               <h3 class="trouble-title" data-lang="es">La cuenca sale diminuta (1–5 píxeles) o absorbe otro río</h3>
-              <h3 class="trouble-title" data-lang="en" hidden>Watershed is tiny (1–5 pixels) or captures a larger river</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>Watershed is tiny (1–5 pixels) or captures an adjacent river</h3>
               <span class="pill pill-err"><span data-lang="es">Paso 02</span><span data-lang="en" hidden>Step 02</span></span>
             </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> El clic cayó fuera de la celda de acumulación del cauce o justo sobre un píxel de confluencia de orden mayor.</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> The click missed the flow-accumulation channel cell or landed directly on a higher-order confluence pixel.</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Mantén activo <strong>Snap guiado al cauce (anti-confluencia)</strong>, aumenta el margen a <code>2.0–3.0 px</code> si estás muy cerca de una confluencia y revisa el área previa en el panel Diagnóstico.</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Keep <strong>Guided channel snap (anti-confluence)</strong> checked, increase margin to <code>2.0–3.0 px</code> near junctions, and check the preview area in the Diagnostic banner.</p>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> El clic cayó fuera de la celda de acumulación del cauce o justo sobre un píxel de confluencia.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> The click missed the flow-accumulation channel cell or hit a higher-order confluence pixel.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Mantén activo <strong>Snap guiado anti-confluencia</strong>, amplía el margen a <code>2.0–3.0 px</code> cerca de uniones y verifica el área en el diagnóstico.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Keep <strong>Anti-confluence guided snap</strong> enabled, increase margin to <code>2.0–3.0 px</code> near junctions, and verify the preview area.</p>
           </article>
 
           <article class="trouble-item" data-step="3">
             <div class="trouble-top">
-              <h3 class="trouble-title" data-lang="es">Overpass OSM sin respuesta o WFS IDEAM lento</h3>
-              <h3 class="trouble-title" data-lang="en" hidden>OSM Overpass timeout or slow IDEAM WFS</h3>
+              <h3 class="trouble-title" data-lang="es">Overpass OSM arroja 502/504 o Nikuradse ks dice «N/A»</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>OSM Overpass returns 502/504 or Nikuradse ks shows "N/A"</h3>
               <span class="pill pill-warn"><span data-lang="es">Paso 03</span><span data-lang="en" hidden>Step 03</span></span>
             </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Congestión temporal en servidores públicos Overpass/IDEAM o falta de conexión a internet en campo.</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Temporary public Overpass/IDEAM server congestion or offline field environments.</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> El modo Híbrido continúa con ESA WorldCover 10 m aunque falle OSM; sin internet, usa <em>Capa vectorial propia / editada</em> con tu capa local de coberturas.</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Hybrid mode automatically falls back to ESA WorldCover 10 m if OSM fails; when offline, use <em>Custom / Edited Vector Layer</em> with a local polygon file.</p>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Congestión temporal de servidores públicos Overpass (el plugin continúa automáticamente con ESA WorldCover 10 m); y en vegetación densa (<code>n &gt; 0.045</code>) la ley granular de Nikuradse pierde sentido físico.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Temporary Overpass server congestion (the plugin falls back automatically to ESA WorldCover 10 m); on dense vegetation (<code>n &gt; 0.045</code>) granular Nikuradse ks loses physical validity.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> En cuencas rurales el impacto de OSM nulo es &lt; 0.1 % en CN; para modelación 2D usa directamente <code>Manning n</code> o <code>Strickler Ks</code>.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> On rural basins missing OSM alters CN by &lt; 0.1%; for 2D hydraulic models use <code>Manning n</code> or <code>Strickler Ks</code> directly.</p>
+          </article>
+
+          <article class="trouble-item" data-step="3">
+            <div class="trouble-top">
+              <h3 class="trouble-title" data-lang="es">Píldoras 6 y 7 cambian a ámbar (Recalcular) tras volver al Paso 3</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>Steps 6 &amp; 7 pills turn amber (Recalculate) after editing Step 3</h3>
+              <span class="pill pill-info"><span data-lang="es">Paso 03</span><span data-lang="en" hidden>Step 03</span></span>
+            </div>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> El sistema DAG detectó que cambiaste HSG, coberturas o Manning n; los Pasos 4 y 5 se conservan en verde porque no dependen del Paso 3, pero los Pasos 6 y 7 deben recalcularse con el nuevo CN.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> DAG tracking detected updated HSG, cover, or Manning n; independent Steps 4 and 5 stay green, while Steps 6 and 7 need recalculation with the new CN.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Haz clic en la píldora ámbar <code>6. Caudales</code> (el CN y las subcuencas ya se resincronizaron) y pulsa <em>Calcular Caudales de Diseño</em>; luego actualiza el Paso 7 si lo usas.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Click the amber <code>6. Floods</code> pill (CN and subbasins are already auto-synced) and run <em>Compute Design Floods</em>; then re-run Step 7 if active.</p>
           </article>
 
           <article class="trouble-item" data-step="4">
             <div class="trouble-top">
-              <h3 class="trouble-title" data-lang="es">Curva S–A sin quiebre único o doble pico en MDE fino</h3>
-              <h3 class="trouble-title" data-lang="en" hidden>S–A curve lacks a single break or shows dual peaks on fine DEM</h3>
+              <h3 class="trouble-title" data-lang="es">Varias ecuaciones de Tc aparecen atenuadas como «Fuera de dominio»</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>Several Tc equations appear muted as "Out of domain"</h3>
               <span class="pill pill-info"><span data-lang="es">Paso 04</span><span data-lang="en" hidden>Step 04</span></span>
             </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> En MDEs ≤ 5 m aparecen dos escalas físicas: transición ladera→surco (1.º pico) y transición a cauce fluvial (2.º pico), o artefactos urbanos/knickpoints.</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> On DEMs ≤ 5 m two physical scales emerge: hillslope→rill (1st peak) and channel initiation (2nd peak), or urban/knickpoint artifacts.</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> HydroTorrens reporta ambos picos en el panel izquierdo y toma el codo de sensibilidad <code>Dd(Au)</code> del panel derecho como referencia operativa segura.</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> HydroTorrens annotates both peaks on the left panel and uses the right-panel <code>Dd(Au)</code> sensitivity elbow as the safe operational reference.</p>
-          </article>
-
-          <article class="trouble-item" data-step="4">
-            <div class="trouble-top">
-              <h3 class="trouble-title" data-lang="es">Error al importar red pluvial Excel/CSV o SWMM (.inp)</h3>
-              <h3 class="trouble-title" data-lang="en" hidden>Error importing Excel/CSV or SWMM (.inp) storm network</h3>
-              <span class="pill pill-err"><span data-lang="es">Paso 04</span><span data-lang="en" hidden>Step 04</span></span>
-            </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Nombres de columnas alterados, ciclo topológico cerrado (nodo A→B→A) o tramo con pendiente nula/negativa (<code>Z_ini ≤ Z_fin</code>).</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Altered column names, closed topological loop (A→B→A), or flat/adverse conduit slope (<code>Z_start ≤ Z_end</code>).</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Parte siempre del botón <em>Descargar plantilla .xlsx</em>, verifica cotas descendentes hacia el nodo de salida y revisa la pestaña <em>Registro</em> para ver el tramo exacto observado.</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Start from <em>Download .xlsx template</em>, ensure invert elevations decrease toward the outlet, and inspect the <em>Log</em> tab for the exact flagged reach.</p>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> En macrocuencas o llanuras (p. ej. Río Yucao: <code>2306 km²</code>, <code>S_TS = 0.042 %</code>), fórmulas empíricas de cuencas pequeñas (Kirpich, Passini, SCS Lag, Kerby) salen de su rango de calibración y divergen.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> On large or flat basins (e.g., Yucao River: <code>2306 km²</code>, <code>S_TS = 0.042%</code>), small-catchment empirical formulas (Kirpich, Passini, SCS Lag, Kerby) exceed their calibration range.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Es una salvaguarda física: usa la mediana en dominio (<code>4/11</code> ecuaciones válidas en Yucao) verificando que la velocidad aparente <code>v = Lc / Tc</code> esté entre <code>0.3 y 2.5 m/s</code>.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> This is an intentional physical guard: adopt the in-domain median (<code>4/11</code> valid equations in Yucao) and verify that apparent velocity <code>v = Lc / Tc</code> lies within <code>0.3–2.5 m/s</code>.</p>
           </article>
 
           <article class="trouble-item" data-step="5">
             <div class="trouble-top">
-              <h3 class="trouble-title" data-lang="es">Estación rechazada con &gt; 15 % de faltantes aunque tiene datos</h3>
-              <h3 class="trouble-title" data-lang="en" hidden>Station rejected with &gt; 15% missing even though data exist</h3>
+              <h3 class="trouble-title" data-lang="es">Una estación del catálogo IDEAM no existe en el portal DHIME</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>An IDEAM catalog gauge is missing in the DHIME portal</h3>
               <span class="pill pill-warn"><span data-lang="es">Paso 05</span><span data-lang="en" hidden>Step 05</span></span>
             </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Algunas exportaciones DHIME omiten las filas de días sin lluvia (0 mm). Si se usa modo <em>Estricto diario</em>, esos días secos se cuentan como huecos.</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Some DHIME exports omit zero-rain day rows. Under <em>Strict daily</em> mode, omitted dry days are miscounted as missing gaps.</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Deja el selector <em>Días secos (0 mm)</em> en <strong>Auto DHIME</strong>. Si persiste &gt; 15 % real (como Yaguarito 23.8 % en Acacías), el rechazo es correcto y mejora la ventana concurrente.</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Keep <em>Dry days (0 mm)</em> on <strong>Auto DHIME</strong>. If genuine missingness still exceeds 15% (like Yaguarito at 23.8% in Acacías), rejection is physically sound and strengthens the common window.</p>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Algunas estaciones del CNE (como <code>35185010 La Palomera</code> en Yucao) no tienen descargas abiertas en el portal ciudadano DHIME.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Certain CNE catalog stations (like <code>35185010 La Palomera</code> in Yucao) lack downloadable series in the public DHIME portal.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Desmarca su casilla en la tabla del Paso 5 y pulsa <strong>Recalcular Pesos</strong>: en v1.2 desaparece limpiamente de tablas, GPKG y Mapa 3A dejando una nota al pie auditable.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Uncheck its row in Step 5 and click <strong>Recompute Weights</strong>: v1.2 cleanly omits it from tables, GPKG, and Map 3A while recording a 1-line audit footnote.</p>
           </article>
 
           <article class="trouble-item" data-step="5">
             <div class="trouble-top">
-              <h3 class="trouble-title" data-lang="es">Fallo de homogeneidad Pettitt (p &lt; 0.05)</h3>
-              <h3 class="trouble-title" data-lang="en" hidden>Pettitt homogeneity alert (p &lt; 0.05)</h3>
-              <span class="pill pill-info"><span data-lang="es">Paso 05</span><span data-lang="en" hidden>Step 05</span></span>
+              <h3 class="trouble-title" data-lang="es">Estación rechazada por &gt; 15 % de faltantes en DHIME</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>Gauge rejected for &gt; 15% missingness in DHIME</h3>
+              <span class="pill pill-warn"><span data-lang="es">Paso 05</span><span data-lang="en" hidden>Step 05</span></span>
             </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Existe un salto estadístico en la media/mediana de los máximos 24 h (p. ej. cambio de pluviómetro convencional a automático, reubicación o tendencia climática).</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> A statistically significant step change in 24 h maxima (e.g. gauge upgrade from manual to automatic, station relocation, or climatic shift).</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Revisa la curva de Doble Masa y el año de quiebre reportado en el HTML; contrasta con estaciones vecinas antes de extrapolar a Tr ≥ 100 años.</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Inspect the Double Mass Curve and reported change-point year in the HTML report; cross-check nearby gauges before extrapolating to Tr ≥ 100 yr.</p>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Exportaciones DHIME que omiten días secos (0 mm) o huecos históricos genuinos &gt; 15 % (criterio IDEAM).</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> DHIME files omitting zero-rain rows, or genuine historical gaps &gt; 15% (IDEAM rule).</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Deja el selector en <strong>Auto DHIME</strong>. Si el faltante real supera 15 % (Bajo Nare 45.5 %, Las Margaritas 25.6 %), el descarte es correcto y fortalece la ventana concurrente.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Keep <strong>Auto DHIME</strong> enabled. When genuine missingness exceeds 15% (Bajo Nare 45.5%, Las Margaritas 25.6%), rejection improves the concurrent record.</p>
           </article>
 
           <article class="trouble-item" data-step="6">
             <div class="trouble-top">
-              <h3 class="trouble-title" data-lang="es">Método Racional o Bürkli-Ziegler marcado «Fuera de dominio»</h3>
-              <h3 class="trouble-title" data-lang="en" hidden>Rational or Bürkli-Ziegler flagged "Out of domain"</h3>
+              <h3 class="trouble-title" data-lang="es">El modo Semi-distribuido arroja picos mayores que HU Clark en ríos de llanura</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>Semi-distributed mode yields higher peaks than Clark IUH on flat rivers</h3>
               <span class="pill pill-warn"><span data-lang="es">Paso 06</span><span data-lang="en" hidden>Step 06</span></span>
             </div>
-            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> El área excede 2.50 km² (en Acacías: 350.41 km²). Suponer lluvia uniforme y almacenamiento nulo en cuencas grandes viola la física hidrológica.</p>
-            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Watershed area exceeds 2.50 km² (Acacías: 350.41 km²). Uniform rainfall and negligible storage assumptions break down on medium/large basins.</p>
-            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> No es un error de software: mantén activos los <strong>Hidrogramas Unitarios Sintéticos</strong> y adopta el método recomendado por puntaje multicriterio (HU Clark MDE o Snyder).</p>
-            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> This is an intentional engineering safeguard: keep <strong>Synthetic Unit Hydrographs</strong> enabled and adopt the multi-criteria recommended UH (DEM Clark or Snyder).</p>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> El tránsito Muskingum-Cunge en cauce trapezoidal simple sin llanura de inundación confina el flujo (en Yucao: <code>y_ref = 8.7 m</code>) y los Bloques Alternos sincronizan la tormenta sobre todas las subcuencas.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Single-channel trapezoidal Muskingum-Cunge routing lacks overbank floodplain storage (Yucao: <code>y_ref = 8.7 m</code>) and Alternating Blocks synchronize rainfall across all subbasins.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> En cuencas homogéneas adopta el <code>HU Clark</code> calibrado en Paso 7; si requieres modelación distribuida de llanuras, exporta el archivo <code>.basin</code> a HEC-HMS con secciones compuestas / <em>Modified Puls</em>.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> On homogeneous basins adopt the Step 7 calibrated <code>Clark IUH</code>; for detailed floodplain routing, export the <code>.basin</code> file to HEC-HMS with compound sections / <em>Modified Puls</em>.</p>
+          </article>
+
+          <article class="trouble-item" data-step="6">
+            <div class="trouble-top">
+              <h3 class="trouble-title" data-lang="es">Advertencia de archivo .shp bloqueado en carpeta de Google Drive / OneDrive</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>Locked .shp warning inside Google Drive / OneDrive folders</h3>
+              <span class="pill pill-info"><span data-lang="es">Paso 06</span><span data-lang="en" hidden>Step 06</span></span>
+            </div>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Al re-ejecutar el Paso 6, el sincronizador en la nube puede retener temporalmente un handle de lectura sobre <code>caudal_racional_salida.shp</code>.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> When re-running Step 6, cloud sync clients can briefly hold a read lock on <code>caudal_racional_salida.shp</code>.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Desde v1.2, HydroTorrens guarda primero <code>resultados.json</code> y crea una ruta alterna limpia (<code>_r2.shp</code>) si detecta bloqueo externo, sin perder nunca tus cálculos calibrados.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Since v1.2, HydroTorrens saves <code>resultados.json</code> first and automatically writes to a clean fallback path (<code>_r2.shp</code>) if locked, never losing calibrated calculations.</p>
+          </article>
+
+          <article class="trouble-item" data-step="7">
+            <div class="trouble-top">
+              <h3 class="trouble-title" data-lang="es">¿Usar serie DHIME de caudal máximo mensual larga o diaria corta? ¿Aplicar Fuller?</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>Should I use a long monthly-max series or short daily-max? Apply Fuller?</h3>
+              <span class="pill pill-info"><span data-lang="es">Paso 07</span><span data-lang="en" hidden>Step 07</span></span>
+            </div>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> En el DHIME del IDEAM, el <em>Caudal máximo mensual</em> es exactamente el máximo de los caudales máximos diarios de cada mes (verificado al milésimo en 76/76 meses del Yucao), por lo que ambos producen la misma serie AMS.</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> In IDEAM DHIME, <em>Monthly Maximum Discharge</em> equals the exact maximum of daily maximum flows each month (verified across 76/76 overlapping months in Yucao), producing identical AMS peaks.</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Prioriza siempre la serie con más años válidos (<code>n ≥ 30</code> para <code>Tr = 100</code>). En cuencas grandes con <code>Tc &gt; 24 h</code> (Yucao: 64 h) usa <code>K = 1.00</code> como base y Fuller solo como banda de sensibilidad; en cuencas rápidas (<code>Tc &lt; 6–12 h</code>) sí activa Fuller (1914).</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Always prefer the longer valid record (<code>n ≥ 30 yr</code> for <code>Tr = 100</code>). On large slow basins (<code>Tc &gt; 24 h</code>, Yucao: 64 h) run <code>K = 1.00</code> as baseline and Fuller as sensitivity; on flashy basins (<code>Tc &lt; 6–12 h</code>) enable Fuller (1914).</p>
+          </article>
+
+          <article class="trouble-item" data-step="7">
+            <div class="trouble-top">
+              <h3 class="trouble-title" data-lang="es">Pettitt reporta posible cambio (p &lt; 0.05) en la serie de caudales</h3>
+              <h3 class="trouble-title" data-lang="en" hidden>Pettitt reports a possible change point (p &lt; 0.05) in observed flows</h3>
+              <span class="pill pill-warn"><span data-lang="es">Paso 07</span><span data-lang="en" hidden>Step 07</span></span>
+            </div>
+            <p class="trouble-body" data-lang="es"><strong>Causa:</strong> Cambio histórico de uso de suelo, actualización de la curva de gasto H–Q o variabilidad climática multidecadal (p. ej. 1989 en el Río Yucao).</p>
+            <p class="trouble-body" data-lang="en" hidden><strong>Cause:</strong> Land-use change, stage–discharge rating-curve update, or multidecadal climate shift (e.g., 1989 in Yucao River).</p>
+            <p class="trouble-fix" data-lang="es"><strong>Solución:</strong> Cruza el resultado con las pruebas de homogeneidad de la lluvia (Paso 5) y la cobertura (Paso 3); si la tendencia es creciente, adopta un diseño con margen hacia el límite superior del IC-95 % observado.</p>
+            <p class="trouble-fix" data-lang="en" hidden><strong>Fix:</strong> Cross-check against Step 5 rainfall homogeneity and Step 3 land-cover history; when the shift is upward, favor safety toward the observed 95% CI upper envelope.</p>
           </article>
         </div>
 
@@ -1038,7 +1199,7 @@
       </section>
 
       <!-- ================================================================
-           VERIFIED ACADEMIC & REGULATORY REFERENCES
+           VERIFIED ACADEMIC & REGULATORY REFERENCES (APA 7)
            ================================================================ -->
       <section class="step-section" id="references">
         <div class="step-header">
@@ -1049,37 +1210,40 @@
                 <span data-lang="es">Referencias bibliográficas y normativas verificadas</span>
                 <span data-lang="en" hidden>Verified bibliographic &amp; regulatory references</span>
               </h2>
-              <p class="step-subtitle" data-lang="es">Fundamento metodológico implementado en los motores de cálculo de HydroTorrens.</p>
-              <p class="step-subtitle" data-lang="en" hidden>Methodological foundations implemented across HydroTorrens calculation engines.</p>
+              <p class="step-subtitle" data-lang="es">Fundamento metodológico implementado en los motores de cálculo de HydroTorrens v1.2.0.</p>
+              <p class="step-subtitle" data-lang="en" hidden>Methodological foundations implemented across HydroTorrens v1.2.0 calculation engines.</p>
             </div>
           </div>
         </div>
 
         <ol class="ref-list">
           <li>Bell, F. C. (1969). Generalized rainfall-duration-frequency relationships. <em>Journal of the Hydraulics Division, ASCE</em>, 95(1), 311–327.</li>
-          <li>Bürkli-Ziegler, A. (1880). <em>Grösste Abflussmengen bei städtischen Abzugskanälen</em>. Orell Füssli, Zürich.</li>
+          <li>Beven, K. (2012). <em>Rainfall-Runoff Modelling: The Primer</em> (2nd ed.). Wiley-Blackwell.</li>
+          <li>Bladé, E., Cea, L., Corestein, G., Escolano, E., Puertas, J., Vázquez-Cendón, E., Dolz, J., &amp; Coll, A. (2014). Iber: herramienta de simulación numérica del flujo en ríos. <em>RIMNI</em>, 30(1), 1–10.</li>
           <li>Campos Aranda, D. F. (1978). <em>Procesos del Ciclo Hidrológico</em>. Universidad Autónoma de San Luis Potosí, México.</li>
+          <li>Chow, V. T. (1959). <em>Open-Channel Hydraulics</em>. McGraw-Hill, New York.</li>
           <li>Chow, V. T., Maidment, D. R., &amp; Mays, L. W. (1988). <em>Applied Hydrology</em> (Table 15.1.1, Ch. 7 &amp; Ch. 14). McGraw-Hill, New York.</li>
           <li>Clark, C. O. (1945). Storage and the unit hydrograph. <em>Transactions of the ASCE</em>, 110, 1419–1446.</li>
           <li>England, J. F., Cohn, T. A., Faber, B. A., Stedinger, J. R., Thomas, W. O., Veilleux, A. G., Kiang, J. E., &amp; Mason, R. R. (2019). <em>Guidelines for Determining Flood Flow Frequency — Bulletin 17C</em>. USGS Techniques and Methods, Book 4, Ch. B5. <a href="https://doi.org/10.3133/tm4B5" target="_blank" rel="noopener noreferrer">https://doi.org/10.3133/tm4B5</a></li>
-          <li>FHWA (2009). <em>Urban Drainage Design Manual — Hydraulic Engineering Circular No. 22 (HEC-22)</em> (3rd ed.). Federal Highway Administration, U.S. Department of Transportation.</li>
-          <li>Flint, J. J. (1974). Stream gradient as a function of order, magnitude, and discharge. <em>Water Resources Research</em>, 10(5), 969–973. <a href="https://doi.org/10.1029/WR010i005p00969" target="_blank" rel="noopener noreferrer">https://doi.org/10.1029/WR010i005p00969</a></li>
+          <li>FHWA (2009). <em>Urban Drainage Design Manual — Hydraulic Engineering Circular No. 22 (HEC-22)</em> (3rd ed.). Federal Highway Administration.</li>
+          <li>Fuller, W. E. (1914). Flood flows. <em>Transactions of the ASCE</em>, 77, 564–617.</li>
+          <li>Grove, M., Harbor, J., &amp; Engel, B. (1998). Composite vs. distributed curve numbers: Effects on estimates of storm runoff depth. <em>JAWRA</em>, 34(5), 1015–1023.</li>
+          <li>Gupta, H. V., Kling, H., Yilmaz, K. K., &amp; Martinez, G. F. (2009). Decomposition of the mean squared error and NSE performance criteria: Implications for improving hydrological modelling. <em>Journal of Hydrology</em>, 377(1–2), 80–91.</li>
+          <li>Hosking, J. R. M. (1990). L-moments: Analysis and estimation of distributions using linear combinations of order statistics. <em>JRSS Series B</em>, 52(1), 105–124.</li>
           <li>Hosking, J. R. M., &amp; Wallis, J. R. (1997). <em>Regional Frequency Analysis: An Approach Based on L-Moments</em>. Cambridge University Press.</li>
-          <li>Horton, R. E. (1932, 1945). Drainage-basin characteristics / Erosional development of streams and their drainage basins. <em>Trans. AGU</em>, 13, 350–361; <em>GSA Bulletin</em>, 56(3), 275–370.</li>
-          <li>IDEAM (2010). <em>Leyenda Nacional de Coberturas de la Tierra. Metodología CORINE Land Cover adaptada para Colombia Escala 1:100.000</em>. Bogotá D.C.</li>
+          <li>IDEAM (2010). <em>Leyenda Nacional de Coberturas de la Tierra. CORINE Land Cover adaptada para Colombia 1:100.000</em>. Bogotá D.C.</li>
           <li>INVIAS (2009). <em>Manual de Drenaje para Carreteras</em>. Instituto Nacional de Vías, República de Colombia.</li>
-          <li>Laio, F. (2004). Cramer-von Mises and Anderson-Darling goodness of fit tests for extreme value distributions with unknown parameters. <em>Water Resources Research</em>, 40(9), W09308. <a href="https://doi.org/10.1029/2004WR003204" target="_blank" rel="noopener noreferrer">https://doi.org/10.1029/2004WR003204</a></li>
+          <li>Kalyanapu, A. J., Burian, S. J., &amp; McPherson, T. N. (2009). Effect of land use-based surface roughness on hydrologic model output. <em>Journal of Spatial Hydrology</em>, 9(2), 51–71.</li>
+          <li>Laio, F. (2004). Cramer-von Mises and Anderson-Darling goodness of fit tests for extreme value distributions with unknown parameters. <em>Water Resources Research</em>, 40(9), W09308.</li>
           <li>Ministerio de Vivienda, Ciudad y Territorio (2017). <em>Resolución 0330 de 2017 — Reglamento Técnico del Sector de Agua Potable y Saneamiento Básico (RAS)</em>. República de Colombia.</li>
-          <li>Montgomery, D. R., &amp; Dietrich, W. E. (1992). Channel initiation and the problem of landscape scale. <em>Science</em>, 255(5046), 826–830. <a href="https://doi.org/10.1126/science.255.5046.826" target="_blank" rel="noopener noreferrer">https://doi.org/10.1126/science.255.5046.826</a></li>
+          <li>Moriasi, D. N., Arnold, J. G., Van Liew, M. W., Bingner, R. L., Harmel, R. D., &amp; Veith, T. L. (2007). Model evaluation guidelines for systematic quantification of accuracy in watershed simulations. <em>Transactions of the ASABE</em>, 50(3), 885–900.</li>
           <li>Pettitt, A. N. (1979). A non-parametric approach to the change-point problem. <em>Journal of the Royal Statistical Society, Series C</em>, 28(2), 126–135.</li>
-          <li>Schumm, S. A. (1956, 1963). Evolution of drainage systems and slopes in badlands / Sinuosity of alluvial rivers. <em>GSA Bulletin</em>, 67, 597–646; 74, 1089–1100.</li>
-          <li>Strahler, A. N. (1952, 1964). Hypsometric (area-altitude) analysis of erosional topography / Quantitative geomorphology of drainage basins. <em>GSA Bulletin</em>, 63(11), 1117–1142.</li>
+          <li>Reed, S., Koren, V., Smith, M., Zhang, Z., Moreda, F., &amp; Seo, D.-J. (2004). Overall distributed model intercomparison project results. <em>Journal of Hydrology</em>, 298(1–4), 27–60.</li>
           <li>Suárez, J. (2001). <em>Control de erosión en zonas tropicales</em>. Instituto de Investigaciones sobre Erosión y Deslizamientos, Bucaramanga, Colombia.</li>
-          <li>Tarboton, D. G., Bras, R. L., &amp; Rodriguez-Iturbe, I. (1991). On the extraction of channel networks from digital elevation data. <em>Hydrological Processes</em>, 5(1), 81–100.</li>
-          <li>Taylor, A. B., &amp; Schwarz, H. E. (1952). Unit-hydrograph lag and peak flow related to basin characteristics. <em>Trans. AGU</em>, 33(2), 235–246.</li>
-          <li>USDA-NRCS (1986, 2007, 2010). <em>Technical Release 55 (TR-55)</em> &amp; <em>National Engineering Handbook Part 630: Hydrology</em> (Chapters 9, 10, 15, and 16).</li>
-          <li>Wang, L., &amp; Liu, H. (2006). An efficient method for identifying and filling surface depressions in digital elevation models for hydrologic analysis and modelling. <em>International Journal of Geographical Information Science</em>, 20(2), 193–213. <a href="https://doi.org/10.1080/13658810500433453" target="_blank" rel="noopener noreferrer">https://doi.org/10.1080/13658810500433453</a></li>
-          <li>WMO (2008). <em>Guide to Hydrological Practices, Vol. I: Hydrology — From Measurement to Hydrological Information</em> (WMO-No. 168, 6th ed.). World Meteorological Organization, Geneva.</li>
+          <li>USACE Hydrologic Engineering Center (2000, 2024). <em>HEC-HMS Technical Reference Manual</em> &amp; <em>HEC-RAS 2D Modeling User's Manual</em>. Davis, CA.</li>
+          <li>USDA-NRCS (1986, 2007, 2010). <em>TR-55</em> &amp; <em>National Engineering Handbook Part 630: Hydrology</em> (Chapters 9, 10, 15, and 16).</li>
+          <li>Wang, L., &amp; Liu, H. (2006). An efficient method for identifying and filling surface depressions in digital elevation models. <em>IJGIS</em>, 20(2), 193–213.</li>
+          <li>WMO (2008). <em>Guide to Hydrological Practices, Vol. I</em> (WMO-No. 168, 6th ed.). World Meteorological Organization, Geneva.</li>
           <li>Zanaga, D., Van De Kerchove, R., Daems, D., et al. (2022). <em>ESA WorldCover 10 m 2021 v200</em>. Zenodo. <a href="https://doi.org/10.5281/zenodo.7254221" target="_blank" rel="noopener noreferrer">https://doi.org/10.5281/zenodo.7254221</a></li>
         </ol>
       </section>
@@ -1089,12 +1253,13 @@
   <!-- Footer -->
   <footer class="site-footer">
     <div>
-      <strong>HydroTorrens v1.1.0</strong> —
+      <strong>HydroTorrens v1.2.0</strong> —
       <span data-lang="es">Desarrollado por Ing. Edison Osvaldo Olaya Cortés · Licencia GNU GPL v2+</span>
       <span data-lang="en" hidden>Developed by Edison Osvaldo Olaya Cortés · GNU GPL v2+ License</span>
     </div>
     <div>
       <a href="https://github.com/valdocortes1/hydro_torrens" target="_blank" rel="noopener noreferrer">GitHub</a> ·
+      <a href="https://plugins.qgis.org/plugins/hydro_torrens/" target="_blank" rel="noopener noreferrer">QGIS Plugins</a> ·
       <a href="https://github.com/valdocortes1/hydro_torrens/issues" target="_blank" rel="noopener noreferrer">
         <span data-lang="es">Reportar incidencia</span>
         <span data-lang="en" hidden>Report issue</span>

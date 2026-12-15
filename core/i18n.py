@@ -36,7 +36,7 @@ def build_tutorial_url(tab_index: Optional[int] = None, lang: Optional[str] = No
     if cur_lang not in SUPPORTED_LANGUAGES:
         cur_lang = "es"
     anchor = ""
-    if tab_index is not None and 0 <= int(tab_index) <= 5:
+    if tab_index is not None and 0 <= int(tab_index) <= 6:
         anchor = f"#step-{int(tab_index) + 1}"
     return f"{TUTORIAL_BASE_URL}?lang={cur_lang}{anchor}"
 
