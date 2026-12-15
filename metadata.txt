@@ -14,7 +14,7 @@ about=HydroTorrens is a native PyQGIS 4 (Qt6) plugin that automates end-to-end s
     6. Design Floods and Synthetic Unit Hydrographs (Colombia regulatory criteria in Steps 5-6): Rational, Burkli-Ziegler (SI), and Alternating Blocks + SCS-CN synthetic unit hydrographs (adaptive-PRF SCS, Snyder, and DEM-derived time-area Clark IUH) with HEC-RAS/Iber CSV export.
     All modules export self-contained HTML5 technical reports with embedded high-DPI QgsPrintLayout maps (3 selectable styles: Consultancy, Academic Q1, Normative IGAC/ANLA) and optional standalone 400 DPI PNG/PDF plates.
     Geographic scope: Steps 1, 2, 4, Step 3 (Hybrid 10 m + OSM / custom vector), and Step 6 hydrograph synthesis work globally on any projected DEM; Steps 5 and 6 regulatory/hydrometeorological presets (IDEAM catalog, DHIME, INVIAS R1-R4, RAS) are specifically tailored to Colombia.
-version=1.2.1
+version=1.2.0
 
 author=Edison Osvaldo Olaya Cortes
 email=edison.olaya.ing@gmail.com
@@ -31,10 +31,7 @@ license=GPL-2.0-or-later
 experimental=False
 deprecated=False
 
-changelog=1.2.1 - QGIS Repository Security Packaging Polish:
-    - Excluded development test and packaging script directories (tests/, scripts/) from the release ZIP archive so only clean production plugin code is distributed.
-    - Replaced subprocess invocations in local unit tests with direct Python importlib calls, achieving 0 Bandit security issues across the entire repository (0 High, 0 Medium, 0 Low, 0 nosec suppressions).
-    1.2.0 - 2D Hydraulic Roughness, Subdivision Diagnostic, and Semi-Distributed HEC-HMS Mode:
+changelog=1.2.0 - 2D Hydraulic Roughness, Subdivision Diagnostic, Semi-Distributed HEC-HMS Mode, and Step 7 Flow Calibration:
     - Step 3 Spatial 2D Hydraulic Roughness (core/roughness.py): CORINE Land Cover Colombia + ESA WorldCover 10 m + OSM mapping to 2D floodplain Manning n (Chow 1959, USACE HEC-RAS 2D, Iber v3, Kalyanapu et al. 2009), auto-derived Strickler Ks = 1/n (TELEMAC-2D) and Nikuradse ks = (26*n)^6 (Delft3D), inline editable Manning n column in Step 3 with QDoubleSpinBox delegate and persistence in estudio.json, styled QGIS layer, one-click export of rugosidad_manning.shp plus iber_usos_manning.txt and hecras_manning_table.csv, and dedicated ES/EN HTML report section.
     - Step 6 Quantitative Watershed Subdivision Diagnostic (core/subdivision_diagnostic.py): automated 6-criteria traffic-light assessment (uniform storm scale, exact SCS-CN Jensen inequality bias and sigma_CN, rainfall CV and orographic relief, shape L/W and width-function bimodality, mountain-to-valley slope contrast, and urban-natural contrast) with parsimony guidance against over-subdivision and ES/EN HTML report section.
     - Step 6 Semi-Distributed Hydrologic Mode and HEC-HMS Exporter (core/semidistributed.py): exact D8 subbasin partitioning (100 percent area conservation) by automatic confluence detection or user-clicked control points on the QGIS canvas, automatic local parameterization (Tc, CN, Manning n from Step 3, Thiessen rainfall factor, Leopold-Maddock reach geometry), DAG routing engine (Muskingum-Cunge diffusive wave, Lag translation, optional Modified Puls storage), interactive parameter editor, Lumped vs. Semi-Distributed hydrograph comparison charts and HTML report section, and native HEC-HMS 4.x .basin plus subbasin/reach shapefile exporter.
