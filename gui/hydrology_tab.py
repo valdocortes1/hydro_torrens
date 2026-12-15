@@ -35,6 +35,7 @@ from qgis.PyQt.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -55,6 +56,7 @@ from ..core.station_catalog import (
     StationCatalog,
     short_entity_label,
 )
+from .theme import wrap_in_scroll_area
 
 
 _NETWORK_PRESETS: list[tuple[str, Optional[tuple[str, ...]]]] = [
@@ -139,8 +141,15 @@ class HydrologyTab(QWidget):
     # SUB-PESTAÑA 5.1: ESTACIONES Y POLÍGONOS DE THIESSEN (SPRINT 1)
     # =====================================================================
     def _build_spatial_subtab(self) -> None:
-        root = QHBoxLayout(self.subtab_spatial)
-        left_col = QVBoxLayout()
+        outer = QVBoxLayout(self.subtab_spatial)
+        outer.setContentsMargins(0, 0, 0, 0)
+        splitter = QSplitter(Qt.Orientation.Horizontal, self.subtab_spatial)
+        splitter.setChildrenCollapsible(False)
+        outer.addWidget(splitter)
+
+        left_w = QWidget(splitter)
+        left_col = QVBoxLayout(left_w)
+        left_col.setContentsMargins(4, 4, 4, 4)
 
         group_params = QGroupBox("Criterios de Selección Espacial (CNE IDEAM)", self)
         form = QFormLayout(group_params)
@@ -253,13 +262,16 @@ class HydrologyTab(QWidget):
         actions_row.addWidget(self.btn_export_csv)
         left_col.addLayout(actions_row)
 
-        root.addLayout(left_col, stretch=3)
+        splitter.addWidget(wrap_in_scroll_area(left_w, splitter))
 
-        right_col = QVBoxLayout()
+        right_w = QWidget(splitter)
+        right_col = QVBoxLayout(right_w)
+        right_col.setContentsMargins(4, 4, 4, 4)
         group_chart = QGroupBox("Pesos de Polígonos de Thiessen (%)", self)
         chart_layout = QVBoxLayout(group_chart)
         self.fig_weights = Figure(figsize=(4.0, 3.6), tight_layout=True)
         self.canvas_weights = FigureCanvas(self.fig_weights)
+        self.canvas_weights.setMinimumHeight(240)
         chart_layout.addWidget(self.canvas_weights)
         right_col.addWidget(group_chart, stretch=2)
 
@@ -276,7 +288,9 @@ class HydrologyTab(QWidget):
         diag_layout.addWidget(self.lbl_warnings)
         right_col.addWidget(group_diag, stretch=1)
 
-        root.addLayout(right_col, stretch=2)
+        splitter.addWidget(wrap_in_scroll_area(right_w, splitter))
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
 
         self.btn_sync_catalog.clicked.connect(self.sync_catalog_requested.emit)
         self.btn_detect.clicked.connect(self.run_stations_requested.emit)
@@ -290,8 +304,15 @@ class HydrologyTab(QWidget):
     # SUB-PESTAÑA 5.2: DEPURACIÓN DE MÁXIMOS DE PRECIPITACIÓN 24 h (SPRINT 2)
     # =====================================================================
     def _build_series_qc_subtab(self) -> None:
-        root = QHBoxLayout(self.subtab_series_qc)
-        left_col = QVBoxLayout()
+        outer = QVBoxLayout(self.subtab_series_qc)
+        outer.setContentsMargins(0, 0, 0, 0)
+        splitter = QSplitter(Qt.Orientation.Horizontal, self.subtab_series_qc)
+        splitter.setChildrenCollapsible(False)
+        outer.addWidget(splitter)
+
+        left_w = QWidget(splitter)
+        left_col = QVBoxLayout(left_w)
+        left_col.setContentsMargins(4, 4, 4, 4)
 
         group_ingest = QGroupBox("1. Ingesta de Precipitación Diaria — Máximos 24 h (AMS)", self)
         ingest_layout = QVBoxLayout(group_ingest)
@@ -398,9 +419,11 @@ class HydrologyTab(QWidget):
         qc_actions.addWidget(self.btn_run_qc)
         left_col.addLayout(qc_actions)
 
-        root.addLayout(left_col, stretch=3)
+        splitter.addWidget(wrap_in_scroll_area(left_w, splitter))
 
-        right_col = QVBoxLayout()
+        right_w = QWidget(splitter)
+        right_col = QVBoxLayout(right_w)
+        right_col.setContentsMargins(4, 4, 4, 4)
         group_qc_plot = QGroupBox("Diagnóstico Gráfico QA/QC", self)
         plot_layout = QVBoxLayout(group_qc_plot)
 
@@ -416,10 +439,13 @@ class HydrologyTab(QWidget):
 
         self.fig_qc = Figure(figsize=(4.2, 4.4), tight_layout=True)
         self.canvas_qc = FigureCanvas(self.fig_qc)
+        self.canvas_qc.setMinimumHeight(260)
         plot_layout.addWidget(self.canvas_qc, stretch=1)
         right_col.addWidget(group_qc_plot, stretch=1)
 
-        root.addLayout(right_col, stretch=2)
+        splitter.addWidget(wrap_in_scroll_area(right_w, splitter))
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
 
         self.btn_import_dhime.clicked.connect(self._on_import_dhime_clicked)
         self.btn_fetch_api.clicked.connect(self._on_fetch_api_clicked)
@@ -432,8 +458,15 @@ class HydrologyTab(QWidget):
     # SUB-PESTAÑA 5.3: ISOYETAS, MÁXIMOS (11 DIST.) E IDF DUAL (SPRINT 3)
     # =====================================================================
     def _build_freq_idf_subtab(self) -> None:
-        root = QHBoxLayout(self.subtab_freq_idf)
-        left_col = QVBoxLayout()
+        outer = QVBoxLayout(self.subtab_freq_idf)
+        outer.setContentsMargins(0, 0, 0, 0)
+        splitter = QSplitter(Qt.Orientation.Horizontal, self.subtab_freq_idf)
+        splitter.setChildrenCollapsible(False)
+        outer.addWidget(splitter)
+
+        left_w = QWidget(splitter)
+        left_col = QVBoxLayout(left_w)
+        left_col.setContentsMargins(4, 4, 4, 4)
 
         group_cfg = QGroupBox("Configuración de Máximos de Lluvia (24 h), Isoyetas e IDF", self)
         form = QFormLayout(group_cfg)
@@ -512,14 +545,17 @@ class HydrologyTab(QWidget):
         self.btn_export_idf_csv.setEnabled(False)
         self.btn_export_hydro_html = QPushButton("Exportar Reporte HTML", self)
         self.btn_export_hydro_html.setEnabled(False)
+        self.btn_export_hydro_html.setVisible(False)
         actions_row.addWidget(self.btn_run_freq)
         actions_row.addWidget(self.btn_export_idf_csv)
         actions_row.addWidget(self.btn_export_hydro_html)
         left_col.addLayout(actions_row)
 
-        root.addLayout(left_col, stretch=3)
+        splitter.addWidget(wrap_in_scroll_area(left_w, splitter))
 
-        right_col = QVBoxLayout()
+        right_w = QWidget(splitter)
+        right_col = QVBoxLayout(right_w)
+        right_col.setContentsMargins(4, 4, 4, 4)
         group_plot = QGroupBox("Gráficos de Frecuencia de Máximos y Curvas IDF", self)
         plot_layout = QVBoxLayout(group_plot)
 
@@ -536,10 +572,13 @@ class HydrologyTab(QWidget):
 
         self.fig_freq = Figure(figsize=(4.2, 4.4), tight_layout=True)
         self.canvas_freq = FigureCanvas(self.fig_freq)
+        self.canvas_freq.setMinimumHeight(260)
         plot_layout.addWidget(self.canvas_freq, stretch=1)
         right_col.addWidget(group_plot, stretch=1)
 
-        root.addLayout(right_col, stretch=2)
+        splitter.addWidget(wrap_in_scroll_area(right_w, splitter))
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
 
         self.btn_run_freq.clicked.connect(self._on_run_freq_clicked)
         self.btn_export_idf_csv.clicked.connect(self._on_export_idf_csv_clicked)

@@ -33,9 +33,12 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 from typing import Optional
+
+_LOG = logging.getLogger(__name__)
 
 from osgeo import ogr, osr
 
@@ -441,11 +444,33 @@ class RationalMethodEngine:
         in_ds = None
 
         shp_drv = ogr.GetDriverByName("ESRI Shapefile")
-        if os.path.exists(output_shp_path):
-            shp_drv.DeleteDataSource(output_shp_path)
         os.makedirs(os.path.dirname(os.path.abspath(output_shp_path)), exist_ok=True)
+        target_shp = output_shp_path
+        if os.path.exists(target_shp):
+            try:
+                shp_drv.DeleteDataSource(target_shp)
+            except (OSError, RuntimeError) as exc:
+                _LOG.debug("DeleteDataSource diferido en %s: %s", target_shp, exc)
+            base_no_ext = os.path.splitext(target_shp)[0]
+            for ext in (".shp", ".shx", ".dbf", ".prj", ".cpg", ".qix", ".fix"):
+                cand = base_no_ext + ext
+                if os.path.exists(cand):
+                    try:
+                        os.remove(cand)
+                    except OSError as exc:
+                        _LOG.debug("No se pudo eliminar %s: %s", cand, exc)
+            # Si Windows/Google Drive aún mantiene bloqueado el archivo original,
+            # escribir en una ruta alterna limpia en vez de abortar el Paso 6.
+            if os.path.exists(target_shp):
+                for rev in range(2, 20):
+                    alt_shp = f"{base_no_ext}_r{rev}.shp"
+                    if not os.path.exists(alt_shp):
+                        target_shp = alt_shp
+                        break
 
-        out_ds = shp_drv.CreateDataSource(output_shp_path)
+        out_ds = shp_drv.CreateDataSource(target_shp)
+        if out_ds is None:
+            raise RuntimeError(f"No se pudo crear el shapefile de salida: {target_shp}")
         out_lyr = out_ds.CreateLayer("caudal_racional_salida", srs=srs_out, geom_type=ogr.wkbPoint)
         out_lyr.CreateField(ogr.FieldDefn("CUENCA", ogr.OFTString))
         out_lyr.CreateField(ogr.FieldDefn("AREA_KM2", ogr.OFTReal))
@@ -481,4 +506,4 @@ class RationalMethodEngine:
         out_lyr.CreateFeature(feat)
         feat = None
         out_ds = None
-        return output_shp_path
+        return target_shp

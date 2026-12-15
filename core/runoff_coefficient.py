@@ -574,7 +574,11 @@ class RunoffCoefficientEngine:
 
         for cod_clc, nombre, cat_suarez, slope_cls, area_km2, c_map, u_geom in records:
             pct = (area_km2 / total_area_km2 * 100.0) if total_area_km2 > 0 else 0.0
-            suarez_lbl = SUAREZ_CATEGORY_LABELS.get(cat_suarez, cat_suarez)
+            suarez_lbl = (
+                "Superficies impermeables / cuerpos de agua (equiv. Suárez)"
+                if (cat_suarez == "concretos_techos" and (str(cod_clc).startswith("5") or str(cod_clc) == "3.3.5"))
+                else SUAREZ_CATEGORY_LABELS.get(cat_suarez, cat_suarez)
+            )
 
             feat = ogr.Feature(out_lyr.GetLayerDefn())
             feat.SetGeometry(u_geom)

@@ -298,6 +298,62 @@ def _plot_runoff_c_summary_b64(runoff_c_summary: dict) -> Optional[str]:
     return _fig_to_b64(fig)
 
 
+def _plot_roughness_summary_b64(roughness_summary: dict) -> Optional[str]:
+    """Gráfico horizontal de Manning n 2D por cobertura con rango bibliográfico [mín–máx]."""
+    rows = (roughness_summary or {}).get("rows") or []
+    w_n = (roughness_summary or {}).get("weighted_n")
+    if not rows or w_n is None:
+        return None
+
+    top = rows[:10][::-1]
+    lbls = [
+        f"{r.get('code', '')} {(str(r.get('name', ''))[:22] + '…' if len(str(r.get('name', ''))) > 22 else r.get('name', ''))}"
+        for r in top
+    ]
+    n_vals = [float(r.get("manning_n", 0.05)) for r in top]
+    n_mins = [float(r.get("n_min", nv)) for r, nv in zip(top, n_vals)]
+    n_maxs = [float(r.get("n_max", nv)) for r, nv in zip(top, n_vals)]
+    colors = [
+        "#d97706" if str(r.get("origin") or "") == "Usuario" else "#0e7490"
+        for r in top
+    ]
+
+    fig = Figure(figsize=(7.6, max(2.8, 0.34 * len(top) + 1.15)), dpi=200)
+    ax = fig.add_subplot(111)
+    y_pos = list(range(len(top)))
+
+    # Banda de rango bibliográfico [n_min, n_max] detrás de cada barra
+    for y, lo, hi in zip(y_pos, n_mins, n_maxs):
+        ax.plot([lo, hi], [y, y], color="#94a3b8", linewidth=4.5, alpha=0.45, solid_capstyle="round", zorder=2)
+
+    bars = ax.barh(y_pos, n_vals, height=0.52, color=colors, edgecolor="#0f172a", linewidth=0.45, zorder=3)
+    ax.axvline(float(w_n), color="#b91c1c", linestyle="--", linewidth=1.2, zorder=4, label=f"n̄ ponderado = {float(w_n):.3f}")
+
+    max_x = max(max(n_vals), max(n_maxs), float(w_n), 0.14) * 1.18
+    for bar, r, nv in zip(bars, top, n_vals):
+        tag = " *" if str(r.get("origin") or "") == "Usuario" else ""
+        ax.text(
+            nv + max_x * 0.015,
+            bar.get_y() + bar.get_height() / 2.0,
+            f"{nv:.3f} (Ks={float(r.get('strickler_ks', 0)):.1f}){tag}",
+            va="center",
+            fontsize=6.8,
+            color="#0f172a",
+        )
+
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(lbls, fontsize=7.2)
+    ax.set_xlim(0.0, max_x)
+    ax.set_xlabel("Coeficiente de rugosidad de Manning n [s/m^(1/3)]", fontsize=8.0)
+    ax.set_title("Rugosidad Hidráulica 2D por cobertura (barra = valor adoptado; trazo gris = rango bibliográfico)", fontsize=8.8)
+    ax.tick_params(axis="x", labelsize=7.5)
+    ax.grid(axis="x", linestyle="--", alpha=0.28)
+    ax.legend(fontsize=7.2, loc="lower right")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    return _fig_to_b64(fig)
+
+
 class LandCoverReportBuilder:
     """Construye el informe técnico-científico HTML autocontenido de Cobertura de la Tierra y CN."""
 
@@ -406,6 +462,8 @@ class LandCoverReportBuilder:
         osm_counts: Optional[dict] = None,
         cn_summary: Optional[dict] = None,
         runoff_c_summary: Optional[dict] = None,
+        roughness_summary: Optional[dict] = None,
+        subbasins_summary: Optional[list[dict]] = None,
         author: str = "Ing. Edison Osvaldo Olaya Cortés",
         map_figures: Optional[dict] = None,
     ) -> str:
@@ -414,13 +472,16 @@ class LandCoverReportBuilder:
         map_clc_html = render_map_plate_html(maps.get("clc"))
         map_cn_html = render_map_plate_html(maps.get("cn"))
         map_c_html = render_map_plate_html(maps.get("runoff_c"))
-        lightbox_html = MAP_LIGHTBOX_HTML if (map_clc_html or map_cn_html or map_c_html) else ""
+        map_rough_html = render_map_plate_html(maps.get("roughness"))
+        lightbox_html = MAP_LIGHTBOX_HTML if (map_clc_html or map_cn_html or map_c_html or map_rough_html) else ""
         total_area_km2 = sum(float(s.get("area_km2", 0.0) or 0.0) for s in stats)
         total_area_ha = total_area_km2 * 100.0
         l1_rows = _group_level1(stats)
         h_shannon = _shannon_diversity(stats)
         cn_active = bool(cn_summary and cn_summary.get("enabled") and cn_summary.get("cn_amc2") is not None)
         c_active = bool(runoff_c_summary and runoff_c_summary.get("enabled") and (runoff_c_summary.get("weighted_c_by_tr") or {}))
+        rough_active = bool(roughness_summary and roughness_summary.get("enabled") and roughness_summary.get("weighted_n") is not None)
+        rough_by_clc = (roughness_summary or {}).get("by_clc_code") or {}
         has_source_col = any(bool(s.get("source")) for s in stats)
 
         narr = cls._build_narratives(stats, l1_rows, total_area_km2, source_label, osm_counts, cn_summary)
@@ -428,6 +489,7 @@ class LandCoverReportBuilder:
         fig_l1 = _plot_level1_macro_b64(l1_rows)
         fig_cn = _plot_cn_analysis_b64(stats, cn_summary or {}) if cn_active else None
         fig_c = _plot_runoff_c_summary_b64(runoff_c_summary or {}) if c_active else None
+        fig_rough = _plot_roughness_summary_b64(roughness_summary or {}) if rough_active else None
 
         dom_txt = f"{stats[0].get('code', '—')} ({float(stats[0].get('percent', 0.0)):.1f}%)" if stats else "—"
         imp_pct = (
@@ -448,6 +510,11 @@ class LandCoverReportBuilder:
             pct = float(s.get("percent", 0.0) or 0.0)
             src_td = f"<td>{escape(str(s.get('source') or '—'))}</td>" if has_source_col else ""
             cn_td = f'<td class="num">{_fmt(s.get("cn"), "{:.1f}")}</td>' if cn_active else ""
+            rn_td = (
+                f'<td class="num">{_fmt((rough_by_clc.get(code_s) or {}).get("manning_n"), "{:.3f}")}</td>'
+                if rough_active
+                else ""
+            )
             t_rows.append(
                 "<tr>"
                 f'<td class="num">{escape(code_s)}</td>'
@@ -455,15 +522,16 @@ class LandCoverReportBuilder:
                 f'<td class="num">{a_km2:.4f}</td>'
                 f'<td class="num">{a_km2 * 100.0:.2f}</td>'
                 f'<td class="num">{pct:.2f}%</td>'
-                f"{src_td}{cn_td}</tr>"
+                f"{src_td}{cn_td}{rn_td}</tr>"
             )
         src_th = "<th>Fuente</th>" if has_source_col else ""
         cn_th = f'<th class="num">CN (HSG {escape(str((cn_summary or {}).get("hsg", "B")))})</th>' if cn_active else ""
+        rn_th = '<th class="num">Manning <i>n</i></th>' if rough_active else ""
         detail_table_html = (
             "<div class=\"table-wrap\"><table><thead><tr>"
             "<th class=\"num\">Código CLC</th><th>Cobertura oficial (CLC Colombia)</th>"
             "<th class=\"num\">Área (km²)</th><th class=\"num\">Área (ha)</th>"
-            f"<th class=\"num\">% Cuenca</th>{src_th}{cn_th}</tr></thead><tbody>"
+            f"<th class=\"num\">% Cuenca</th>{src_th}{cn_th}{rn_th}</tr></thead><tbody>"
             + "".join(t_rows)
             + "</tbody></table></div>"
             if t_rows
@@ -635,6 +703,139 @@ class LandCoverReportBuilder:
                 + "</section>"
             )
 
+        # Sección Rugosidad Hidráulica 2D (Manning n / Strickler Ks / Nikuradse ks)
+        rough_kpi_html = ""
+        rough_toc_html = ""
+        rough_section_html = ""
+        rough_sec_num = 4 + (1 if cn_active else 0) + (1 if c_active else 0)
+        if rough_active:
+            wn = float(roughness_summary.get("weighted_n", 0.05))
+            wks = float(roughness_summary.get("weighted_ks", 20.0))
+            wnik = float(roughness_summary.get("weighted_nikuradse_m", 0.0))
+            cust_cnt = int(roughness_summary.get("customized_count", 0) or 0)
+            rough_kpi_html = (
+                f'<div class="kpi-item"><p class="kpi-label">Rugosidad 2D (Manning <i>n̄</i> / <i>K</i><sub>s</sub>)</p>'
+                f'<p class="kpi-value">{wn:.3f} / {wks:.1f}</p></div>'
+            )
+            rough_toc_html = f'<li><a href="#rugosidad">{rough_sec_num}. Rugosidad Hidráulica 2D (Manning / Strickler)</a></li>'
+
+            r_rows_h = []
+            for r in (roughness_summary.get("rows") or []):
+                is_usr = str(r.get("origin") or "") == "Usuario"
+                tr_cls = ' class="row-highlight"' if is_usr else ""
+                n_row = float(r.get("manning_n") or 0.0)
+                nik_cell = (
+                    _fmt(r.get("nikuradse_ks_m"), "{:.4f}")
+                    if n_row <= 0.045
+                    else '<span style="color:#64748b;font-size:8.5pt;">N/A (arrastre vegetativo)</span>'
+                )
+                r_rows_h.append(
+                    f"<tr{tr_cls}>"
+                    f'<td class="num">{escape(str(r.get("code", "")))}</td>'
+                    f"<td>{escape(str(r.get('name', '')))}</td>"
+                    f'<td class="num">{_fmt(r.get("percent"), "{:.2f}")}%</td>'
+                    f'<td class="num"><strong>{_fmt(r.get("manning_n"), "{:.3f}")}</strong></td>'
+                    f'<td class="num">{_fmt(r.get("n_min"), "{:.3f}")}–{_fmt(r.get("n_max"), "{:.3f}")}</td>'
+                    f'<td class="num">{_fmt(r.get("strickler_ks"), "{:.2f}")}</td>'
+                    f'<td class="num">{nik_cell}</td>'
+                    f"<td>{escape(str(r.get('origin', 'Sugerido')))}</td>"
+                    f"<td>{escape(str(r.get('reference', '')))}</td>"
+                    "</tr>"
+                )
+            wnik_cell = (
+                f"<strong>{wnik:.4f}</strong>"
+                if wn <= 0.045
+                else '<span style="color:#64748b;font-size:8.5pt;">N/A (n̄ &gt; 0.045)</span>'
+            )
+            rough_table_html = (
+                "<div class=\"table-wrap\"><table class=\"compact-table\"><thead><tr>"
+                "<th class=\"num\">CLC</th><th>Cobertura</th><th class=\"num\">% Área</th>"
+                "<th class=\"num\">Manning <i>n</i></th><th class=\"num\">Rango [mín–máx]</th>"
+                "<th class=\"num\">Strickler <i>K</i><sub>s</sub></th><th class=\"num\">Nikuradse <i>k</i><sub>s</sub> (m)</th>"
+                "<th>Origen</th><th>Referencia</th>"
+                "</tr></thead><tbody>"
+                + "".join(r_rows_h)
+                + f'<tr class="row-highlight"><td colspan="2"><strong>TOTAL / PONDERADO CUENCA</strong></td>'
+                f'<td class="num"><strong>100.00%</strong></td>'
+                f'<td class="num"><strong>{wn:.3f}</strong></td>'
+                f'<td class="num">{_fmt(roughness_summary.get("n_min_basin"), "{:.3f}")}–{_fmt(roughness_summary.get("n_max_basin"), "{:.3f}")}</td>'
+                f'<td class="num"><strong>{wks:.2f}</strong></td>'
+                f'<td class="num">{wnik_cell}</td>'
+                f'<td colspan="2">{cust_cnt} clase(s) ajustadas por usuario</td></tr>'
+                + "</tbody></table></div>"
+            )
+            rough_prose = (
+                "La asignación de rugosidad hidráulica superficial 2D se homologó por categoría CORINE Land Cover "
+                "(y coberturas híbridas ESA WorldCover 10 m + OpenStreetMap) siguiendo los rangos de referencia para "
+                "flujo superficial y llanuras de inundación de Chow (1959), USACE HEC-RAS 2D, Manual de Iber (Bladé et al., 2014) "
+                "y Kalyanapu et al. (2009). A partir del coeficiente de Manning n [s/m^(1/3)] (editable en la interfaz por el "
+                "ingeniero especialista) se derivan automáticamente el coeficiente de Strickler Ks = 1/n [m^(1/3)/s] para "
+                "TELEMAC-2D y, exclusivamente en superficies granulares/suaves (n ≤ 0.045), la altura equivalente de rugosidad "
+                "de Nikuradse ks = (26·n)^6 [m] (en coberturas vegetadas densas con n > 0.045 la ley granular de Strickler pierde "
+                "validez física y se reporta N/A, recomendando emplear directamente Manning n o Strickler Ks). Nota física: estos "
+                "valores corresponden a rugosidad 2D de llanura y superficie (no a escorrentía laminar ultra-somera de Engman, 1986); "
+                "para cauces estrechos cubiertos por dosel forestal se recomienda sobreponer en el modelo 2D el polígono del cauce "
+                "activo estimado en campo (p. ej. Cowan, 1956)."
+            )
+            fig_r_num = 3 + (1 if cn_active else 0) + (1 if c_active else 0)
+            rough_section_html = (
+                f"<section id=\"rugosidad\" class=\"section-panel\">"
+                f"<h2>{rough_sec_num}. Rugosidad Hidráulica Espacial 2D (Manning <i>n</i>, Strickler <i>K</i><sub>s</sub> y Nikuradse <i>k</i><sub>s</sub>)</h2>"
+                f"<p class=\"prose\">{format_math_html(rough_prose)}</p>"
+                f"<div class=\"analysis-box\"><strong>Síntesis de rugosidad de cuenca:</strong> "
+                f"Manning ponderado por área <i>n̄</i> = <strong>{wn:.3f}</strong> s/m<sup>1/3</sup> · "
+                f"Strickler equivalente <i>K</i><sub>s</sub> = <strong>{wks:.2f}</strong> m<sup>1/3</sup>/s · "
+                f"rango espacial [{_fmt(roughness_summary.get('n_min_basin'), '{:.3f}')}, "
+                f"{_fmt(roughness_summary.get('n_max_basin'), '{:.3f}')}] ({cust_cnt} clase(s) editadas por el usuario). "
+                "La capa vectorial <code>rugosidad_manning.shp</code> y las tablas auxiliares "
+                "(<code>iber_usos_manning.txt</code>, <code>hecras_manning_table.csv</code>) quedan listas para "
+                "importación directa en HEC-RAS 2D (RAS Mapper), Iber, TELEMAC-2D y Delft3D.</div>"
+                + (
+                    "<figure class=\"fig-block fig-wide\">"
+                    f'<img src="data:image/png;base64,{fig_rough}" alt="Coeficiente de Manning n por cobertura y rango bibliográfico">'
+                    f"<figcaption>Figura {fig_r_num}. Coeficiente de rugosidad de Manning <i>n</i> adoptado por clase CLC frente al rango bibliográfico de referencia (los valores personalizados por el usuario se resaltan en ámbar con *).</figcaption></figure>"
+                    if fig_rough
+                    else ""
+                )
+                + map_rough_html
+                + rough_table_html
+                + "</section>"
+            )
+
+        sub_lc_html = ""
+        if subbasins_summary:
+            s_rows = []
+            cn_vals_s = [float(sb.get("cn_amc2", 0.0)) for sb in subbasins_summary]
+            n_vals_s = [float(sb.get("manning_n_surface", 0.05) or 0.05) for sb in subbasins_summary]
+            for sb in subbasins_summary:
+                n_s = float(sb.get("manning_n_surface", 0.05) or 0.05)
+                ks_s = (1.0 / n_s) if n_s > 1e-6 else 0.0
+                s_rows.append(
+                    "<tr>"
+                    f"<td><strong>{escape(str(sb.get('id', '')))}</strong></td>"
+                    f"<td>{escape(str(sb.get('outlet_node', '')))}</td>"
+                    f'<td class="num">{float(sb.get("area_km2", 0.0)):.4f}</td>'
+                    f'<td class="num">{float(sb.get("area_pct", 0.0)):.1f}%</td>'
+                    f'<td class="num">{float(sb.get("cn_amc2", 0.0)):.1f}</td>'
+                    f'<td class="num">{n_s:.3f}</td>'
+                    f'<td class="num">{ks_s:.1f}</td>'
+                    "</tr>"
+                )
+            sub_lc_html = (
+                '<section id="subcuencas-clc" class="section-panel">'
+                "<h2>Resumen de CN y Rugosidad Hidráulica por Subcuenca (Modo Semi-distribuido)</h2>"
+                f'<p class="prose">Al discretizar la cuenca en <strong>{len(subbasins_summary)} subcuencas</strong>, '
+                "los parámetros de cobertura y fricción superficial se extraen de forma zonal (ponderada por área) sobre cada unidad: "
+                f"el Número de Curva local varía entre <strong>{min(cn_vals_s):.1f}</strong> y <strong>{max(cn_vals_s):.1f}</strong> "
+                f"(AMC-II) y la rugosidad superficial de Manning <i>n</i> oscila entre <strong>{min(n_vals_s):.3f}</strong> y "
+                f"<strong>{max(n_vals_s):.3f}</strong>. Evaluar las pérdidas SCS-CN de manera local evita el sesgo no lineal de "
+                "promediar coberturas impermeables con zonas boscosas en un único CN agregado (desigualdad de Jensen).</p>"
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                "<th>Subcuenca</th><th>Nodo salida</th><th class=\"num\">Área (km²)</th><th class=\"num\">% Cuenca</th>"
+                "<th class=\"num\">CN local (AMC-II)</th><th class=\"num\">Manning <i>n</i></th><th class=\"num\">Strickler <i>K</i><sub>s</sub></th>"
+                "</tr></thead><tbody>" + "".join(s_rows) + "</tbody></table></div></section>"
+            )
+
         def _img(b64: Optional[str], alt: str, cap: str, wide: bool = False) -> str:
             if not b64:
                 return ""
@@ -652,7 +853,7 @@ class LandCoverReportBuilder:
             '<path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path></svg>'
         )
 
-        ref_num = str(4 + (1 if cn_active else 0) + (1 if c_active else 0))
+        ref_num = str(4 + (1 if cn_active else 0) + (1 if c_active else 0) + (1 if rough_active else 0))
 
         return localize_report_html(f"""<!DOCTYPE html>
 <html lang="es">
@@ -1018,6 +1219,7 @@ th.num, td.num {{
       <li><a href="#macro">3. Macro-grupos Nivel 1</a></li>
       {cn_toc_html}
       {c_toc_html}
+      {rough_toc_html}
       <li><a href="#referencias">{ref_num}. Referencias verificadas</a></li>
     </ul>
   </nav>
@@ -1032,6 +1234,7 @@ th.num, td.num {{
       <div class="kpi-item"><p class="kpi-label">Fracción impermeable est.</p><p class="kpi-value">{imp_pct:.1f}%</p></div>
       {cn_kpi_html}
       {c_kpi_html}
+      {rough_kpi_html}
     </section>
 
     <section id="detalle" class="section-panel">
@@ -1057,15 +1260,21 @@ th.num, td.num {{
 
     {cn_section_html}
     {c_section_html}
+    {rough_section_html}
+    {sub_lc_html}
 
     <section id="referencias" class="section-panel">
       <h2>{ref_num}. Referencias metodológicas verificadas</h2>
       <ol class="ref-list">
+        <li>Bladé, E., Cea, L., Corestein, G., Escolano, E., Puertas, J., Vázquez-Cendón, E., Dolz, J., &amp; Coll, A. (2014). Iber: herramienta de simulación numérica del flujo en ríos. <em>Revista Internacional de Métodos Numéricos para Cálculo y Diseño en Ingeniería</em>, 30(1), 1–10.</li>
+        <li>Chow, V. T. (1959). <em>Open-Channel Hydraulics</em>. McGraw-Hill, New York.</li>
         <li>Chow, V. T., Maidment, D. R., &amp; Mays, L. W. (1988). <em>Applied Hydrology</em> (Tabla 15.1.1). McGraw-Hill, New York.</li>
         <li>IDEAM (2010). <em>Leyenda Nacional de Coberturas de la Tierra. Metodología CORINE Land Cover adaptada para Colombia Escala 1:100.000</em>. Instituto de Hidrología, Meteorología y Estudios Ambientales, Bogotá D.C.</li>
         <li>INVIAS (2009). <em>Manual de Drenaje para Carreteras</em>. Instituto Nacional de Vías, República de Colombia.</li>
+        <li>Kalyanapu, A. J., Burian, S. J., &amp; McPherson, T. N. (2009). Effect of land use-based surface roughness on hydrologic model output. <em>Journal of Spatial Hydrology</em>, 9(2), 51–71.</li>
         <li>OpenStreetMap Contributors (2025). <em>OpenStreetMap Data (Overpass API)</em>. Licencia ODbL.</li>
         <li>Suárez, J. (2001). <em>Control de erosión en zonas tropicales</em>. Instituto de Investigaciones sobre Erosión y Deslizamientos e Ingeniería de Suelos Ltda., Bucaramanga, Colombia.</li>
+        <li>USACE (2024). <em>HEC-RAS 2D Modeling User's Manual</em>. U.S. Army Corps of Engineers, Hydrologic Engineering Center (HEC).</li>
         <li>USDA-NRCS (1986). <em>Urban Hydrology for Small Watersheds — Technical Release 55 (TR-55)</em>. Soil Conservation Service, U.S. Department of Agriculture.</li>
         <li>USDA-NRCS (2004). <em>National Engineering Handbook, Part 630: Hydrology</em>, Chapter 9 (Hydrologic Soil-Cover Complexes).</li>
         <li>Zanaga, D., Van De Kerchove, R., Daems, D., De Keersmaecker, W., Brockmann, C., Kirches, G., Wevers, J., Cartus, O., Santoro, M., Fritz, S., Lesiv, M., Herold, M., Tsendbazar, N.-E., Xu, P., Ramoino, F., &amp; Arino, O. (2022). <em>ESA WorldCover 10 m 2021 v200</em>. Zenodo. https://doi.org/10.5281/zenodo.7254221</li>
@@ -1094,6 +1303,8 @@ th.num, td.num {{
         osm_counts: Optional[dict] = None,
         cn_summary: Optional[dict] = None,
         runoff_c_summary: Optional[dict] = None,
+        roughness_summary: Optional[dict] = None,
+        subbasins_summary: Optional[list[dict]] = None,
         map_figures: Optional[dict] = None,
     ) -> str:
         out = Path(output_html_path)
@@ -1106,6 +1317,8 @@ th.num, td.num {{
             osm_counts=osm_counts,
             cn_summary=cn_summary,
             runoff_c_summary=runoff_c_summary,
+            roughness_summary=roughness_summary,
+            subbasins_summary=subbasins_summary,
             map_figures=map_figures,
         )
         out.write_text(html, encoding="utf-8")

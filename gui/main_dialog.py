@@ -27,7 +27,7 @@ from qgis.PyQt.QtWidgets import (
     QComboBox, QDoubleSpinBox, QSpinBox, QPushButton, QLabel, QTabWidget,
     QTextBrowser, QPlainTextEdit, QProgressBar, QWidget, QTableWidget,
     QTableWidgetItem, QHeaderView, QFileDialog, QMessageBox, QCheckBox,
-    QLineEdit, QStackedWidget
+    QLineEdit, QStackedWidget, QStyledItemDelegate
 )
 from qgis.gui import QgsMapLayerComboBox, QgsFileWidget
 from qgis.core import QgsMapLayerProxyModel, Qgis, QgsMessageLog
@@ -44,16 +44,53 @@ from ..core.urban_network import (
 from ..core.land_cover_fetcher import LandCoverFetcher
 from ..core.hybrid_land_cover import HSG_OPTIONS
 from ..core.land_cover_report import LandCoverReportBuilder
+from ..core.roughness import (
+    HydraulicRoughnessEngine,
+    MANNING_N_MAX_BOUND,
+    MANNING_N_MIN_BOUND,
+    clamp_manning_n,
+)
 from ..core.report_maps import ReportMapGenerator, get_saved_map_prefs
+from .calibration_tab import CalibrationTab
 from .hydrology_tab import HydrologyTab
 from .rational_tab import RationalTab
-from .theme import apply_hydro_theme
+from .theme import (
+    apply_hydro_theme,
+    fit_dialog_to_screen,
+    save_dialog_geometry,
+    wrap_in_scroll_area,
+)
 
 try:
     from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 except ImportError:
     from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
+
+
+class _ManningSpinDelegate(QStyledItemDelegate):
+    """Editor numérico QDoubleSpinBox para la columna editable n (Manning)."""
+
+    def createEditor(self, parent, option, index):
+        spin = QDoubleSpinBox(parent)
+        spin.setRange(MANNING_N_MIN_BOUND, MANNING_N_MAX_BOUND)
+        spin.setDecimals(3)
+        spin.setSingleStep(0.005)
+        spin.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        return spin
+
+    def setEditorData(self, editor, index):
+        raw = str(index.data() or "").replace(",", ".").strip()
+        try:
+            val = clamp_manning_n(float(raw))
+        except ValueError:
+            val = 0.050
+        editor.setValue(val)
+
+    def setModelData(self, editor, model, index):
+        editor.interpretText()
+        val = clamp_manning_n(editor.value())
+        model.setData(index, f"{val:.3f}", Qt.ItemDataRole.EditRole)
 
 
 class HydroTorrensDialog(QDialog):
@@ -65,13 +102,22 @@ class HydroTorrensDialog(QDialog):
     # quien tiene acceso a iface/mapCanvas y responde a esta señal.
     pick_point_requested = pyqtSignal()
     pick_discharge_point_requested = pyqtSignal()
+    roughness_overrides_changed = pyqtSignal(dict)
+    export_roughness_shp_requested = pyqtSignal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("HydroTorrens — Análisis Hidrológico Integral (QGIS 4)")
-        self.resize(1080, 720)
-        self.setMinimumSize(940, 620)
         apply_hydro_theme(self)
+        fit_dialog_to_screen(
+            self,
+            1140,
+            740,
+            min_w=760,
+            min_h=520,
+            allow_minmax=True,
+            settings_key="main_dialog",
+        )
 
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
 
@@ -90,6 +136,7 @@ class HydroTorrensDialog(QDialog):
         self.tab_land_cover = QWidget()
         self.tab_hydrology = HydrologyTab(self)
         self.tab_rational = RationalTab(self)
+        self.tab_calibration = CalibrationTab(self)
         self.tab_log = QWidget()
         self.tabs.addTab(self.tab_network, "1. Red Hídrica")
         self.tabs.addTab(self.tab_watershed, "2. Delimitación de Cuenca")
@@ -97,6 +144,7 @@ class HydroTorrensDialog(QDialog):
         self.tabs.addTab(self.tab_morphometrics, "4. Parámetros Morfométricos")
         self.tabs.addTab(self.tab_hydrology, "5. Estaciones e Hidrología")
         self.tabs.addTab(self.tab_rational, "6. Caudales de Diseño")
+        self.tabs.addTab(self.tab_calibration, "7. Calibración (Opc.)")
         self.tabs.addTab(self.tab_log, "Registro")
         root_layout.addWidget(self.tabs, stretch=1)
 
@@ -148,6 +196,10 @@ class HydroTorrensDialog(QDialog):
         if get_language() == "en":
             self.apply_language("en")
 
+    def closeEvent(self, event):
+        save_dialog_geometry(self, "main_dialog")
+        super().closeEvent(event)
+
     def apply_language(self, lang: str = None):
         """Aplica el idioma seleccionado ('es' o 'en') a toda la interfaz y gráficas activas."""
         from ..core.i18n import (
@@ -172,7 +224,11 @@ class HydroTorrensDialog(QDialog):
     # PESTAÑA 1: RED HÍDRICA
     # -------------------------------------------------------------------
     def _build_network_tab(self):
-        layout = QHBoxLayout(self.tab_network)
+        outer = QVBoxLayout(self.tab_network)
+        outer.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget(self.tab_network)
+        outer.addWidget(wrap_in_scroll_area(inner, self.tab_network))
+        layout = QHBoxLayout(inner)
 
         left_col = QVBoxLayout()
 
@@ -298,7 +354,11 @@ class HydroTorrensDialog(QDialog):
     # PESTAÑA 2: DELIMITACIÓN DE CUENCA
     # -------------------------------------------------------------------
     def _build_watershed_tab(self):
-        layout = QHBoxLayout(self.tab_watershed)
+        outer = QVBoxLayout(self.tab_watershed)
+        outer.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget(self.tab_watershed)
+        outer.addWidget(wrap_in_scroll_area(inner, self.tab_watershed))
+        layout = QHBoxLayout(inner)
 
         left_col = QVBoxLayout()
 
@@ -391,7 +451,11 @@ class HydroTorrensDialog(QDialog):
     # PESTAÑA 3: PARÁMETROS MORFOMÉTRICOS
     # -------------------------------------------------------------------
     def _build_morphometrics_tab(self):
-        layout = QHBoxLayout(self.tab_morphometrics)
+        outer = QVBoxLayout(self.tab_morphometrics)
+        outer.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget(self.tab_morphometrics)
+        outer.addWidget(wrap_in_scroll_area(inner, self.tab_morphometrics))
+        layout = QHBoxLayout(inner)
 
         left_col = QVBoxLayout()
 
@@ -727,6 +791,7 @@ class HydroTorrensDialog(QDialog):
         self.btn_export_csv.setEnabled(False)
         self.btn_export_html = QPushButton("Exportar Informe Morfométrico (HTML)", self)
         self.btn_export_html.setEnabled(False)
+        self.btn_export_html.setVisible(False)
         buttons_row.addWidget(self.btn_run_morphometrics)
         buttons_row.addWidget(self.btn_export_csv)
         buttons_row.addWidget(self.btn_export_html)
@@ -976,21 +1041,29 @@ class HydroTorrensDialog(QDialog):
         import os
 
         map_figures = None
+        subbasins_summary = None
         provider = getattr(self, "_map_context_provider", None)
         if callable(provider):
             ctx = provider()
             prefs = get_saved_map_prefs()
-            if ctx and prefs.get("include_maps", True):
-                plates_dir = os.path.join(os.path.dirname(path), "mapas") if prefs.get("export_400dpi", True) else None
-                map_figures = ReportMapGenerator.build_morphometrics_maps(
-                    ctx,
-                    results,
-                    style_key=prefs["style"],
-                    plates_dir=plates_dir,
-                    export_400dpi=prefs.get("export_400dpi", True),
-                    log_callback=self.log_message,
-                )
-        MorphometricsReportBuilder.write_report(path, results, map_figures=map_figures)
+            if ctx:
+                subbasins_summary = ctx.get("subbasins_summary")
+                if prefs.get("include_maps", True):
+                    plates_dir = os.path.join(os.path.dirname(path), "mapas") if prefs.get("export_400dpi", True) else None
+                    map_figures = ReportMapGenerator.build_morphometrics_maps(
+                        ctx,
+                        results,
+                        style_key=prefs["style"],
+                        plates_dir=plates_dir,
+                        export_400dpi=prefs.get("export_400dpi", True),
+                        log_callback=self.log_message,
+                    )
+        MorphometricsReportBuilder.write_report(
+            path,
+            results,
+            map_figures=map_figures,
+            subbasins_summary=subbasins_summary,
+        )
         return map_figures
 
     def set_map_context_provider(self, provider) -> None:
@@ -1276,7 +1349,11 @@ class HydroTorrensDialog(QDialog):
     # PESTAÑA 4: COBERTURA DE LA TIERRA (IDEAM WFS / HÍBRIDO 10 m + OSM)
     # -------------------------------------------------------------------
     def _build_land_cover_tab(self):
-        layout = QHBoxLayout(self.tab_land_cover)
+        outer = QVBoxLayout(self.tab_land_cover)
+        outer.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget(self.tab_land_cover)
+        outer.addWidget(wrap_in_scroll_area(inner, self.tab_land_cover))
+        layout = QHBoxLayout(inner)
 
         left_col = QVBoxLayout()
 
@@ -1352,9 +1429,25 @@ class HydroTorrensDialog(QDialog):
         self.chk_lc_compute_c.setChecked(True)
         form_land_cover.addRow(QLabel("Escorrentía C:"), self.chk_lc_compute_c)
 
+        rough_row = QHBoxLayout()
+        self.chk_lc_compute_roughness = QCheckBox(
+            "Calcular Rugosidad Hidráulica 2D (Manning n editable — SHP HEC-RAS / Iber)",
+            self,
+        )
+        self.chk_lc_compute_roughness.setChecked(True)
+        self.cbo_lc_roughness_alt = QComboBox(self)
+        self.cbo_lc_roughness_alt.addItem("Strickler Ks = 1/n (TELEMAC)", "strickler")
+        self.cbo_lc_roughness_alt.addItem("Nikuradse ks (Delft3D)", "nikuradse")
+        self.cbo_lc_roughness_alt.addItem("Solo Manning n (HEC-RAS / Iber)", "none")
+        rough_row.addWidget(self.chk_lc_compute_roughness)
+        rough_row.addWidget(self.cbo_lc_roughness_alt, stretch=1)
+        form_land_cover.addRow(QLabel("Rugosidad 2D:"), rough_row)
+
         self.cbo_land_cover_source.currentIndexChanged.connect(self._sync_land_cover_controls)
         self.cbo_lc_custom_layer.layerChanged.connect(self._populate_custom_lc_fields)
         self.chk_lc_compute_cn.toggled.connect(self._sync_land_cover_controls)
+        self.chk_lc_compute_roughness.toggled.connect(self._sync_land_cover_controls)
+        self.cbo_lc_roughness_alt.currentIndexChanged.connect(self._on_roughness_alt_changed)
         self._populate_custom_lc_fields(self.cbo_lc_custom_layer.currentLayer())
         self._sync_land_cover_controls()
 
@@ -1379,7 +1472,16 @@ class HydroTorrensDialog(QDialog):
         self.table_land_cover.setHorizontalHeaderLabels(["Código", "Cobertura", "Área (km²)", "% de la Cuenca"])
         self.table_land_cover.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table_land_cover.verticalHeader().setVisible(False)
-        self.table_land_cover.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table_land_cover.setEditTriggers(
+            QTableWidget.EditTrigger.DoubleClicked
+            | QTableWidget.EditTrigger.SelectedClicked
+            | QTableWidget.EditTrigger.EditKeyPressed
+        )
+        self._manning_delegate = _ManningSpinDelegate(self.table_land_cover)
+        self._lc_manning_col_idx = -1
+        self._lc_table_updating = False
+        self._lc_roughness_overrides = {}
+        self.table_land_cover.itemChanged.connect(self._on_land_cover_item_changed)
         left_col.addWidget(self.table_land_cover, stretch=1)
 
         buttons_row = QHBoxLayout()
@@ -1389,10 +1491,22 @@ class HydroTorrensDialog(QDialog):
         self.btn_export_land_cover_csv.setEnabled(False)
         self.btn_export_land_cover_html = QPushButton("Exportar Informe HTML", self)
         self.btn_export_land_cover_html.setEnabled(False)
+        self.btn_export_land_cover_html.setVisible(False)
         buttons_row.addWidget(self.btn_run_land_cover)
         buttons_row.addWidget(self.btn_export_land_cover_csv)
         buttons_row.addWidget(self.btn_export_land_cover_html)
         left_col.addLayout(buttons_row)
+
+        rough_btns_row = QHBoxLayout()
+        self.btn_export_roughness_shp = QPushButton(
+            "Actualizar / Exportar SHP Rugosidad (HEC-RAS / Iber)", self
+        )
+        self.btn_export_roughness_shp.setEnabled(False)
+        self.btn_reset_roughness = QPushButton("Restaurar n sugeridos", self)
+        self.btn_reset_roughness.setEnabled(False)
+        rough_btns_row.addWidget(self.btn_export_roughness_shp, stretch=2)
+        rough_btns_row.addWidget(self.btn_reset_roughness, stretch=1)
+        left_col.addLayout(rough_btns_row)
 
         layout.addLayout(left_col, stretch=3)
 
@@ -1429,6 +1543,12 @@ class HydroTorrensDialog(QDialog):
             <li><b>CN automático (USDA-NRCS TR-55):</b> estima el Número de Curva ponderado
             según el Grupo Hidrológico de Suelo (HSG A–D) y se sincroniza automáticamente
             con el <b>Paso 4</b> (Tc USDA-NRCS Lag) y el <b>Paso 6</b> (Hidrogramas Unitarios).</li>
+            <li><b>Rugosidad Hidráulica 2D (Manning <i>n</i>, Strickler <i>K</i><sub>s</sub> = 1/<i>n</i>,
+            Nikuradse <i>k</i><sub>s</sub>):</b> sugiere coeficientes de rugosidad para flujo superficial y
+            llanura de inundación (Chow, 1959; HEC-RAS 2D; Iber v3; Kalyanapu et al., 2009). Haz <b>doble clic</b>
+            en cualquier celda de <i>n (Manning)</i> para editarla y pulsa <i>Actualizar / Exportar SHP Rugosidad</i>
+            para generar <code>rugosidad_manning.shp</code>, <code>iber_usos_manning.txt</code> y
+            <code>hecras_manning_table.csv</code>.</li>
         </ul>
         <p>La capa cargada es vectorial y editable en QGIS con simbología oficial CLC para
         refinamiento manual sobre ortofoto o satélite.</p>
@@ -1442,6 +1562,8 @@ class HydroTorrensDialog(QDialog):
 
         self.btn_export_land_cover_csv.clicked.connect(self._on_export_land_cover_csv_clicked)
         self.btn_export_land_cover_html.clicked.connect(self._on_export_land_cover_html_clicked)
+        self.btn_export_roughness_shp.clicked.connect(self._on_export_roughness_shp_clicked)
+        self.btn_reset_roughness.clicked.connect(self._on_reset_roughness_clicked)
         self._last_land_cover_stats = None
         self._last_land_cover_meta = {}
 
@@ -1506,6 +1628,55 @@ class HydroTorrensDialog(QDialog):
         self.cbo_lc_custom_layer.setEnabled(idle and is_custom)
         self.cbo_lc_custom_field.setEnabled(idle and is_custom)
         self.cbo_lc_hsg.setEnabled(idle and self.chk_lc_compute_cn.isChecked())
+        self.cbo_lc_roughness_alt.setEnabled(idle and self.chk_lc_compute_roughness.isChecked())
+
+    def _on_roughness_alt_changed(self):
+        if self._last_land_cover_stats:
+            self.display_land_cover(self._last_land_cover_stats, metadata=self._last_land_cover_meta)
+
+    def _on_reset_roughness_clicked(self):
+        if not self._last_land_cover_stats:
+            return
+        self._lc_roughness_overrides = {}
+        rough_summary = HydraulicRoughnessEngine.compute_roughness_summary(
+            self._last_land_cover_stats, custom_overrides={}
+        )
+        self._last_land_cover_meta["roughness_summary"] = rough_summary
+        self.display_land_cover(self._last_land_cover_stats, metadata=self._last_land_cover_meta)
+        self.roughness_overrides_changed.emit(dict(rough_summary))
+
+    def _on_export_roughness_shp_clicked(self):
+        rough_summary = (self._last_land_cover_meta or {}).get("roughness_summary") or {}
+        if not rough_summary.get("enabled"):
+            return
+        self.export_roughness_shp_requested.emit(dict(rough_summary))
+
+    def _on_land_cover_item_changed(self, item: QTableWidgetItem):
+        if self._lc_table_updating or not self._last_land_cover_stats:
+            return
+        if self._lc_manning_col_idx < 0 or item.column() != self._lc_manning_col_idx:
+            return
+        row = item.row()
+        if row < 0 or row >= len(self._last_land_cover_stats):
+            return
+        code_item = self.table_land_cover.item(row, 0)
+        code_s = code_item.text().strip() if code_item else ""
+        if not code_s or code_s == "TOTAL":
+            return
+        try:
+            new_n = clamp_manning_n(float(str(item.text() or "").replace(",", ".").strip()))
+        except ValueError:
+            self.display_land_cover(self._last_land_cover_stats, metadata=self._last_land_cover_meta)
+            return
+
+        self._lc_roughness_overrides[code_s] = new_n
+        rough_summary = HydraulicRoughnessEngine.compute_roughness_summary(
+            self._last_land_cover_stats, custom_overrides=self._lc_roughness_overrides
+        )
+        self._lc_roughness_overrides = dict(rough_summary.get("custom_overrides") or {})
+        self._last_land_cover_meta["roughness_summary"] = rough_summary
+        self.display_land_cover(self._last_land_cover_stats, metadata=self._last_land_cover_meta)
+        self.roughness_overrides_changed.emit(dict(rough_summary))
 
     def sync_cn_from_land_cover(self, cn_summary: dict):
         """Sincroniza automáticamente el CN compuesto del Paso 3 hacia el Paso 4 (Tc USDA-NRCS)."""
@@ -1554,6 +1725,23 @@ class HydroTorrensDialog(QDialog):
         rc_summary = self._last_land_cover_meta.get("runoff_c_summary") or {}
         c_active = bool(rc_summary.get("enabled") and (rc_summary.get("weighted_c_by_tr") or {}))
         c_by_clc = rc_summary.get("c_by_clc_code") or {}
+
+        rough_summary = self._last_land_cover_meta.get("roughness_summary")
+        if stats and (not rough_summary) and self.chk_lc_compute_roughness.isChecked():
+            rough_summary = HydraulicRoughnessEngine.compute_roughness_summary(
+                stats, custom_overrides=self._lc_roughness_overrides
+            )
+            self._last_land_cover_meta["roughness_summary"] = rough_summary
+        rough_summary = rough_summary or {}
+        rough_active = bool(rough_summary.get("enabled") and rough_summary.get("weighted_n") is not None)
+        rough_by_clc = rough_summary.get("by_clc_code") or {}
+        if rough_active:
+            self._lc_roughness_overrides = dict(rough_summary.get("custom_overrides") or {})
+        self.btn_export_roughness_shp.setEnabled(bool(stats) and rough_active)
+        self.btn_reset_roughness.setEnabled(
+            bool(stats) and rough_active and int(rough_summary.get("customized_count", 0) or 0) > 0
+        )
+
         osm_status = str(self._last_land_cover_meta.get("osm_status") or "")
         osm_counts = self._last_land_cover_meta.get("osm_counts") or {}
         osm_note = ""
@@ -1572,107 +1760,198 @@ class HydroTorrensDialog(QDialog):
                 f"Tr100={wc.get('100', 0):.3f}"
             )
 
+        rough_note = ""
+        if rough_active:
+            cust_n = int(rough_summary.get("customized_count", 0) or 0)
+            cust_tag = f" · {cust_n} edit." if cust_n > 0 else ""
+            rough_note = (
+                f" | Manning n̄={float(rough_summary['weighted_n']):.3f} "
+                f"(Ks={float(rough_summary['weighted_ks']):.1f}{cust_tag})"
+            )
+
         from ..core.frequency_analysis import RETURN_PERIODS
         trs_display = [str(t) for t in (rc_summary.get("return_periods") or RETURN_PERIODS)] if c_active else []
+        rough_alt = str(self.cbo_lc_roughness_alt.currentData() or "strickler")
 
         headers = ["Código", "Cobertura", "Área (km²)", "% Cuenca"]
         if cn_active:
             headers.append(f"CN ({cn_summary.get('hsg', 'B')})")
+        manning_col_idx = -1
+        if rough_active:
+            manning_col_idx = len(headers)
+            headers.append("n (Manning) ✎")
+            if rough_alt == "strickler":
+                headers.append("Ks (Strickler)")
+            elif rough_alt == "nikuradse":
+                headers.append("ks (m)")
         if c_active:
             headers.extend(f"C({t})" for t in trs_display)
-        self.table_land_cover.setColumnCount(len(headers))
-        self.table_land_cover.setHorizontalHeaderLabels(headers)
 
-        if cn_active:
-            self.lbl_lc_cn_summary.setText(
-                f"CN compuesto (HSG {cn_summary.get('hsg', 'B')}, AMC-II) = {float(cn_summary['cn_amc2']):.2f} "
-                f"| AMC-I = {float(cn_summary['cn_amc1']):.1f} | AMC-III = {float(cn_summary['cn_amc3']):.1f} "
-                f"| S = {float(cn_summary['retention_s_mm']):.1f} mm | Ia = {float(cn_summary['initial_abstraction_ia_mm']):.1f} mm"
-                f"{c_note}{osm_note}"
-            )
-            self.lbl_lc_cn_summary.setStyleSheet(
-                "background-color: #dcfce7; color: #166534; padding: 5px 8px; border-radius: 4px; font-size: 10.5px;"
-            )
-            self.btn_apply_cn_to_tc.setEnabled(True)
-            self.sync_cn_from_land_cover(cn_summary)
-        else:
-            base_txt = (
-                f"Coeficiente C Suárez (2001): Tr2={rc_summary['weighted_c_by_tr'].get('2', 0):.3f} · "
-                f"Tr10={rc_summary['weighted_c_by_tr'].get('10', 0):.3f} · "
-                f"Tr50={rc_summary['weighted_c_by_tr'].get('50', 0):.3f} · "
-                f"Tr100={rc_summary['weighted_c_by_tr'].get('100', 0):.3f} (listo para Paso 6){osm_note}"
-                if c_active
-                else f"CN automático desactivado (no se calcula ni se reporta){osm_note}."
-            )
-            self.lbl_lc_cn_summary.setText(base_txt)
-            self.lbl_lc_cn_summary.setStyleSheet(
-                "background-color: #dcfce7; color: #166534; padding: 5px 8px; border-radius: 4px; font-size: 10.5px;"
-                if c_active
-                else "background-color: #f1f5f9; color: #334155; padding: 5px 8px; border-radius: 4px; font-size: 10.5px;"
-            )
-            self.btn_apply_cn_to_tc.setEnabled(False)
+        self._lc_table_updating = True
+        try:
+            self._lc_manning_col_idx = manning_col_idx
+            self.table_land_cover.setColumnCount(len(headers))
+            self.table_land_cover.setHorizontalHeaderLabels(headers)
+            for ci in range(len(headers)):
+                self.table_land_cover.setItemDelegateForColumn(
+                    ci, self._manning_delegate if ci == manning_col_idx else None
+                )
 
-        hdr_lc = self.table_land_cover.horizontalHeader()
-        for ci in range(len(headers)):
-            hdr_lc.setSectionResizeMode(ci, QHeaderView.ResizeMode.ResizeToContents)
-        if not c_active:
-            hdr_lc.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        else:
-            hdr_lc.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-            self.table_land_cover.setColumnWidth(1, 210)
-
-        self.table_land_cover.setRowCount(0)
-        tot_area = 0.0
-        for item in stats:
-            row = self.table_land_cover.rowCount()
-            self.table_land_cover.insertRow(row)
-            code_s = str(item.get('code', ''))
-            a_val = float(item.get('area_km2', 0.0) or 0.0)
-            tot_area += a_val
-            self.table_land_cover.setItem(row, 0, QTableWidgetItem(code_s))
-            self.table_land_cover.setItem(row, 1, QTableWidgetItem(str(item.get('name', ''))))
-            self.table_land_cover.setItem(row, 2, QTableWidgetItem(f"{a_val:.4f}"))
-            self.table_land_cover.setItem(row, 3, QTableWidgetItem(f"{float(item.get('percent', 0.0) or 0.0):.2f}%"))
-            col_idx = 4
             if cn_active:
-                cn_i = item.get("cn")
-                self.table_land_cover.setItem(row, col_idx, QTableWidgetItem(f"{float(cn_i):.1f}" if cn_i is not None else "—"))
-                col_idx += 1
-            if c_active:
-                c_row_map = c_by_clc.get(code_s) or {}
-                for tr_s in trs_display:
-                    cv = c_row_map.get(tr_s)
-                    self.table_land_cover.setItem(row, col_idx, QTableWidgetItem(f"{float(cv):.3f}" if cv is not None else "—"))
-                    col_idx += 1
+                self.lbl_lc_cn_summary.setText(
+                    f"CN compuesto (HSG {cn_summary.get('hsg', 'B')}, AMC-II) = {float(cn_summary['cn_amc2']):.2f} "
+                    f"| AMC-I = {float(cn_summary['cn_amc1']):.1f} | AMC-III = {float(cn_summary['cn_amc3']):.1f} "
+                    f"| S = {float(cn_summary['retention_s_mm']):.1f} mm | Ia = {float(cn_summary['initial_abstraction_ia_mm']):.1f} mm"
+                    f"{c_note}{rough_note}{osm_note}"
+                )
+                self.lbl_lc_cn_summary.setStyleSheet(
+                    "background-color: #dcfce7; color: #166534; padding: 5px 8px; border-radius: 4px; font-size: 10.5px;"
+                )
+                self.btn_apply_cn_to_tc.setEnabled(True)
+                self.sync_cn_from_land_cover(cn_summary)
+            else:
+                base_txt = (
+                    f"Coeficiente C Suárez (2001): Tr2={rc_summary['weighted_c_by_tr'].get('2', 0):.3f} · "
+                    f"Tr10={rc_summary['weighted_c_by_tr'].get('10', 0):.3f} · "
+                    f"Tr50={rc_summary['weighted_c_by_tr'].get('50', 0):.3f} · "
+                    f"Tr100={rc_summary['weighted_c_by_tr'].get('100', 0):.3f} (listo para Paso 6){rough_note}{osm_note}"
+                    if c_active
+                    else (
+                        f"Rugosidad 2D lista{rough_note}{osm_note}."
+                        if rough_active
+                        else f"CN automático desactivado (no se calcula ni se reporta){osm_note}."
+                    )
+                )
+                self.lbl_lc_cn_summary.setText(base_txt)
+                self.lbl_lc_cn_summary.setStyleSheet(
+                    "background-color: #dcfce7; color: #166534; padding: 5px 8px; border-radius: 4px; font-size: 10.5px;"
+                    if (c_active or rough_active)
+                    else "background-color: #f1f5f9; color: #334155; padding: 5px 8px; border-radius: 4px; font-size: 10.5px;"
+                )
+                self.btn_apply_cn_to_tc.setEnabled(False)
 
-        # Fila resumen TOTAL / PONDERADO CUENCA
-        if stats:
-            row_tot = self.table_land_cover.rowCount()
-            self.table_land_cover.insertRow(row_tot)
-            bold_font = QFont()
-            bold_font.setBold(True)
-            bg_tot = QColor("#e0f2fe")
+            hdr_lc = self.table_land_cover.horizontalHeader()
+            for ci in range(len(headers)):
+                hdr_lc.setSectionResizeMode(ci, QHeaderView.ResizeMode.ResizeToContents)
+            if not c_active and not rough_active:
+                hdr_lc.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+            else:
+                hdr_lc.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+                self.table_land_cover.setColumnWidth(1, 200)
 
-            def _tot_item(txt: str) -> QTableWidgetItem:
+            readonly_flags = Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled
+            editable_flags = readonly_flags | Qt.ItemFlag.ItemIsEditable
+            bg_edit_sug = QColor("#fefce8")
+            bg_edit_usr = QColor("#fef3c7")
+            fg_edit_usr = QColor("#92400e")
+            usr_font = QFont()
+            usr_font.setBold(True)
+
+            def _ro_item(txt: str) -> QTableWidgetItem:
                 it = QTableWidgetItem(txt)
-                it.setFont(bold_font)
-                it.setBackground(bg_tot)
+                it.setFlags(readonly_flags)
                 return it
 
-            self.table_land_cover.setItem(row_tot, 0, _tot_item("TOTAL"))
-            self.table_land_cover.setItem(row_tot, 1, _tot_item("TOTAL / PONDERADO CUENCA"))
-            self.table_land_cover.setItem(row_tot, 2, _tot_item(f"{tot_area:.4f}"))
-            self.table_land_cover.setItem(row_tot, 3, _tot_item("100.00%"))
-            col_idx = 4
-            if cn_active:
-                self.table_land_cover.setItem(row_tot, col_idx, _tot_item(f"{float(cn_summary['cn_amc2']):.2f}"))
-                col_idx += 1
-            if c_active:
-                wc_map = rc_summary.get("weighted_c_by_tr") or {}
-                for tr_s in trs_display:
-                    wv = wc_map.get(tr_s)
-                    self.table_land_cover.setItem(row_tot, col_idx, _tot_item(f"{float(wv):.3f}" if wv is not None else "—"))
+            self.table_land_cover.setRowCount(0)
+            tot_area = 0.0
+            for item in stats:
+                row = self.table_land_cover.rowCount()
+                self.table_land_cover.insertRow(row)
+                code_s = str(item.get('code', ''))
+                a_val = float(item.get('area_km2', 0.0) or 0.0)
+                tot_area += a_val
+                self.table_land_cover.setItem(row, 0, _ro_item(code_s))
+                self.table_land_cover.setItem(row, 1, _ro_item(str(item.get('name', ''))))
+                self.table_land_cover.setItem(row, 2, _ro_item(f"{a_val:.4f}"))
+                self.table_land_cover.setItem(row, 3, _ro_item(f"{float(item.get('percent', 0.0) or 0.0):.2f}%"))
+                col_idx = 4
+                if cn_active:
+                    cn_i = item.get("cn")
+                    self.table_land_cover.setItem(row, col_idx, _ro_item(f"{float(cn_i):.1f}" if cn_i is not None else "—"))
                     col_idx += 1
+                if rough_active:
+                    r_info = rough_by_clc.get(code_s) or {}
+                    n_v = r_info.get("manning_n")
+                    it_n = QTableWidgetItem(f"{float(n_v):.3f}" if n_v is not None else "0.050")
+                    it_n.setFlags(editable_flags)
+                    it_n.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    is_usr = str(r_info.get("origin") or "") == "Usuario"
+                    it_n.setBackground(bg_edit_usr if is_usr else bg_edit_sug)
+                    if is_usr:
+                        it_n.setForeground(fg_edit_usr)
+                        it_n.setFont(usr_font)
+                    it_n.setToolTip(
+                        f"Sugerido: {float(r_info.get('n_suggested', 0.05)):.3f} | "
+                        f"Rango: [{float(r_info.get('n_min', 0.02)):.3f} – {float(r_info.get('n_max', 0.15)):.3f}] | "
+                        f"Ref: {r_info.get('reference', 'Chow (1959)')} | "
+                        f"Origen: {r_info.get('origin', 'Sugerido')}\n"
+                        "Doble clic para editar el coeficiente n de Manning (0.010 – 0.500)."
+                    )
+                    self.table_land_cover.setItem(row, col_idx, it_n)
+                    col_idx += 1
+                    if rough_alt == "strickler":
+                        ks_v = r_info.get("strickler_ks")
+                        it_alt = _ro_item(f"{float(ks_v):.2f}" if ks_v is not None else "—")
+                        it_alt.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                        self.table_land_cover.setItem(row, col_idx, it_alt)
+                        col_idx += 1
+                    elif rough_alt == "nikuradse":
+                        n_row_v = float(r_info.get("manning_n") or 0.0)
+                        nik_v = r_info.get("nikuradse_ks_m")
+                        txt_nik = "N/A (n>0.045)" if n_row_v > 0.045 else (f"{float(nik_v):.4f}" if nik_v is not None else "—")
+                        it_alt = _ro_item(txt_nik)
+                        it_alt.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                        self.table_land_cover.setItem(row, col_idx, it_alt)
+                        col_idx += 1
+                if c_active:
+                    c_row_map = c_by_clc.get(code_s) or {}
+                    for tr_s in trs_display:
+                        cv = c_row_map.get(tr_s)
+                        self.table_land_cover.setItem(row, col_idx, _ro_item(f"{float(cv):.3f}" if cv is not None else "—"))
+                        col_idx += 1
+
+            # Fila resumen TOTAL / PONDERADO CUENCA
+            if stats:
+                row_tot = self.table_land_cover.rowCount()
+                self.table_land_cover.insertRow(row_tot)
+                bold_font = QFont()
+                bold_font.setBold(True)
+                bg_tot = QColor("#e0f2fe")
+
+                def _tot_item(txt: str) -> QTableWidgetItem:
+                    it = QTableWidgetItem(txt)
+                    it.setFont(bold_font)
+                    it.setBackground(bg_tot)
+                    it.setFlags(readonly_flags)
+                    return it
+
+                self.table_land_cover.setItem(row_tot, 0, _tot_item("TOTAL"))
+                self.table_land_cover.setItem(row_tot, 1, _tot_item("TOTAL / PONDERADO CUENCA"))
+                self.table_land_cover.setItem(row_tot, 2, _tot_item(f"{tot_area:.4f}"))
+                self.table_land_cover.setItem(row_tot, 3, _tot_item("100.00%"))
+                col_idx = 4
+                if cn_active:
+                    self.table_land_cover.setItem(row_tot, col_idx, _tot_item(f"{float(cn_summary['cn_amc2']):.2f}"))
+                    col_idx += 1
+                if rough_active:
+                    self.table_land_cover.setItem(row_tot, col_idx, _tot_item(f"{float(rough_summary['weighted_n']):.3f}"))
+                    col_idx += 1
+                    if rough_alt == "strickler":
+                        self.table_land_cover.setItem(row_tot, col_idx, _tot_item(f"{float(rough_summary['weighted_ks']):.2f}"))
+                        col_idx += 1
+                    elif rough_alt == "nikuradse":
+                        wn_tot = float(rough_summary.get("weighted_n") or 0.0)
+                        txt_wnik = "N/A (n̄>0.045)" if wn_tot > 0.045 else f"{float(rough_summary['weighted_nikuradse_m']):.4f}"
+                        self.table_land_cover.setItem(row_tot, col_idx, _tot_item(txt_wnik))
+                        col_idx += 1
+                if c_active:
+                    wc_map = rc_summary.get("weighted_c_by_tr") or {}
+                    for tr_s in trs_display:
+                        wv = wc_map.get(tr_s)
+                        self.table_land_cover.setItem(row_tot, col_idx, _tot_item(f"{float(wv):.3f}" if wv is not None else "—"))
+                        col_idx += 1
+        finally:
+            self._lc_table_updating = False
 
         self._plot_land_cover_chart(stats)
 
@@ -1738,12 +2017,17 @@ class HydroTorrensDialog(QDialog):
             rc_summary = (self._last_land_cover_meta or {}).get("runoff_c_summary") or {}
             c_active = bool(rc_summary.get("enabled") and (rc_summary.get("weighted_c_by_tr") or {}))
             c_by_clc = rc_summary.get("c_by_clc_code") or {}
+            rough_summary = (self._last_land_cover_meta or {}).get("roughness_summary") or {}
+            rough_active = bool(rough_summary.get("enabled") and rough_summary.get("weighted_n") is not None)
+            rough_by_clc = rough_summary.get("by_clc_code") or {}
             trs_export = [str(t) for t in (rc_summary.get("return_periods") or RETURN_PERIODS)]
             with open(path, 'w', newline='', encoding='utf-8') as f:
                 writer = csv.writer(f)
                 hdr = ["Código", "Cobertura", "Área (km²)", "Área (ha)", "% de la Cuenca"]
                 if cn_active:
                     hdr.append(f"CN (HSG {cn_summary.get('hsg', 'B')})")
+                if rough_active:
+                    hdr.extend(["Manning_n", "Strickler_Ks", "Nikuradse_ks_m", "Origen_n"])
                 if c_active:
                     for tr_s in trs_export:
                         hdr.append(f"C_TR{tr_s}")
@@ -1763,6 +2047,14 @@ class HydroTorrensDialog(QDialog):
                     if cn_active:
                         cn_i = item.get("cn")
                         row_v.append(f"{float(cn_i):.1f}" if cn_i is not None else "")
+                    if rough_active:
+                        r_i = rough_by_clc.get(code_s) or {}
+                        row_v.extend([
+                            f"{float(r_i['manning_n']):.4f}" if r_i.get("manning_n") is not None else "",
+                            f"{float(r_i['strickler_ks']):.2f}" if r_i.get("strickler_ks") is not None else "",
+                            f"{float(r_i['nikuradse_ks_m']):.4f}" if r_i.get("nikuradse_ks_m") is not None else "",
+                            str(r_i.get("origin") or ""),
+                        ])
                     if c_active:
                         c_map = c_by_clc.get(code_s) or {}
                         for tr_s in trs_export:
@@ -1779,6 +2071,13 @@ class HydroTorrensDialog(QDialog):
                 ]
                 if cn_active:
                     tot_row.append(f"{float(cn_summary['cn_amc2']):.2f}")
+                if rough_active:
+                    tot_row.extend([
+                        f"{float(rough_summary['weighted_n']):.4f}",
+                        f"{float(rough_summary['weighted_ks']):.2f}",
+                        f"{float(rough_summary['weighted_nikuradse_m']):.4f}",
+                        "Ponderado",
+                    ])
                 if c_active:
                     wc = rc_summary.get("weighted_c_by_tr") or {}
                     for tr_s in trs_export:
@@ -1803,20 +2102,23 @@ class HydroTorrensDialog(QDialog):
 
             meta = self._last_land_cover_meta or {}
             map_figures = None
+            subbasins_summary = None
             provider = getattr(self, "_map_context_provider", None)
             if callable(provider):
                 ctx = provider()
                 prefs = get_saved_map_prefs()
-                if ctx and prefs.get("include_maps", True):
-                    plates_dir = os.path.join(os.path.dirname(path), "mapas") if prefs.get("export_400dpi", True) else None
-                    map_figures = ReportMapGenerator.build_land_cover_maps(
-                        ctx,
-                        meta,
-                        style_key=prefs["style"],
-                        plates_dir=plates_dir,
-                        export_400dpi=prefs.get("export_400dpi", True),
-                        log_callback=self.log_message,
-                    )
+                if ctx:
+                    subbasins_summary = ctx.get("subbasins_summary")
+                    if prefs.get("include_maps", True):
+                        plates_dir = os.path.join(os.path.dirname(path), "mapas") if prefs.get("export_400dpi", True) else None
+                        map_figures = ReportMapGenerator.build_land_cover_maps(
+                            ctx,
+                            meta,
+                            style_key=prefs["style"],
+                            plates_dir=plates_dir,
+                            export_400dpi=prefs.get("export_400dpi", True),
+                            log_callback=self.log_message,
+                        )
             LandCoverReportBuilder.write_report(
                 path,
                 basin_name=str(meta.get("basin_name") or "Cuenca Delimitada"),
@@ -1826,6 +2128,8 @@ class HydroTorrensDialog(QDialog):
                 osm_counts=meta.get("osm_counts"),
                 cn_summary=meta.get("cn_summary"),
                 runoff_c_summary=meta.get("runoff_c_summary"),
+                roughness_summary=meta.get("roughness_summary"),
+                subbasins_summary=subbasins_summary,
                 map_figures=map_figures,
             )
             extra = ""
@@ -1869,6 +2173,8 @@ class HydroTorrensDialog(QDialog):
             'custom_code_field': self.cbo_lc_custom_field.currentData(),
             'compute_cn': bool(self.chk_lc_compute_cn.isChecked()),
             'compute_runoff_c': bool(self.chk_lc_compute_c.isChecked()),
+            'compute_roughness': bool(self.chk_lc_compute_roughness.isChecked()),
+            'roughness_alt_mode': str(self.cbo_lc_roughness_alt.currentData() or "strickler"),
             'hsg': str(self.cbo_lc_hsg.currentData() or "B"),
         }
 
@@ -2063,6 +2369,7 @@ class HydroTorrensDialog(QDialog):
         self.btn_run_land_cover.setEnabled(self._land_cover_ready and not is_running)
         self.tab_hydrology.set_running(is_running)
         self.tab_rational.set_running(is_running)
+        self.tab_calibration.set_processing_state(is_running)
 
         if is_running:
             self.progress_bar.setValue(0)

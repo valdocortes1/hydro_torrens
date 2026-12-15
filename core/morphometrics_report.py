@@ -966,6 +966,7 @@ class MorphometricsReportBuilder:
         basin_name: Optional[str] = None,
         author: str = "Ing. Edison Osvaldo Olaya Cortés",
         map_figures: Optional[dict] = None,
+        subbasins_summary: Optional[list[dict]] = None,
     ) -> str:
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
         b_name = basin_name or results.get("basin_name") or "Cuenca Delimitada"
@@ -1593,6 +1594,7 @@ td.interp {{
           <tbody>{''.join(tr_html)}</tbody>
         </table>
       </div>
+      {cls._render_subbasins_morpho_html(subbasins_summary)}
     </section>
 
     <section id="referencias" class="section-panel">
@@ -1633,6 +1635,46 @@ td.interp {{
 </html>
 """)
 
+    @staticmethod
+    def _render_subbasins_morpho_html(subbasins_summary: Optional[list[dict]]) -> str:
+        if not subbasins_summary:
+            return ""
+        slp_vals = [float(sb.get("mean_slope_pct", 0.0) or 0.0) for sb in subbasins_summary]
+        tc_vals = [float(sb.get("tc_min", 0.0) or 0.0) for sb in subbasins_summary]
+        rows = []
+        for sb in subbasins_summary:
+            hu_lbl = str(sb.get("uh_suggested_label") or f"SCS (PRF={sb.get('uh_prf', 484)})")
+            rows.append(
+                "<tr>"
+                f"<td><strong>{escape(str(sb.get('id', '')))}</strong></td>"
+                f"<td>{escape(str(sb.get('outlet_node', '')))}</td>"
+                f'<td class="num">{float(sb.get("area_km2", 0.0)):.4f}</td>'
+                f'<td class="num">{float(sb.get("area_pct", 0.0)):.1f}%</td>'
+                f'<td class="num">{float(sb.get("mean_slope_pct", 0.0)):.1f}%</td>'
+                f'<td class="num">{float(sb.get("lc_km", 0.0)):.3f}</td>'
+                f'<td class="num">{float(sb.get("z_min_m", 0.0)):.0f}–{float(sb.get("z_max_m", 0.0)):.0f}</td>'
+                f'<td class="num">{float(sb.get("delta_h_m", 0.0)):.0f}</td>'
+                f'<td class="num">{float(sb.get("tc_min", 0.0)):.2f}</td>'
+                f"<td>{escape(hu_lbl)}</td>"
+                "</tr>"
+            )
+        return (
+            "<h3>Desglose morfométrico y recomendación de HU por subcuenca (Modo Semi-distribuido)</h3>"
+            f'<p class="prose">La discretización en <strong>{len(subbasins_summary)} subcuencas</strong> captura la '
+            f"variabilidad topográfica interna del relieve (pendiente media local entre <strong>{min(slp_vals):.1f} %</strong> "
+            f"y <strong>{max(slp_vals):.1f} %</strong>; tiempos de concentración locales entre "
+            f"<strong>{min(tc_vals):.1f} min</strong> y <strong>{max(tc_vals):.1f} min</strong>). "
+            "A partir de la pendiente media, la compacidad y el factor de forma de cada unidad, el motor sugiere "
+            "automáticamente un Hidrograma Unitario adaptativo (PRF 600 en cabeceras empinadas, PRF 484 en relieve "
+            "intermedio y PRF 284 o Clark en zonas bajas/alargadas) para el Paso 6.</p>"
+            '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+            "<th>Subcuenca</th><th>Nodo</th><th class=\"num\">Área (km²)</th><th class=\"num\">%</th>"
+            "<th class=\"num\">Pend. <i>S</i> (%)</th><th class=\"num\"><i>L</i><sub>c</sub> (km)</th>"
+            "<th class=\"num\">Cotas (m)</th><th class=\"num\">&Delta;<i>H</i> (m)</th>"
+            "<th class=\"num\"><i>T</i><sub>c</sub> (min)</th><th>HU sugerido</th>"
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+        )
+
     @classmethod
     def write_report(
         cls,
@@ -1641,9 +1683,15 @@ td.interp {{
         *,
         basin_name: Optional[str] = None,
         map_figures: Optional[dict] = None,
+        subbasins_summary: Optional[list[dict]] = None,
     ) -> str:
         out = Path(output_html_path)
         out.parent.mkdir(parents=True, exist_ok=True)
-        html = cls.render_html(results, basin_name=basin_name, map_figures=map_figures)
+        html = cls.render_html(
+            results,
+            basin_name=basin_name,
+            map_figures=map_figures,
+            subbasins_summary=subbasins_summary,
+        )
         out.write_text(html, encoding="utf-8")
         return out.as_posix()

@@ -1607,35 +1607,96 @@ class MorphometricsEngine:
         z_mean = basic.get("elevation_mean_m")
         H_giandotti = (z_mean - z_outlet) if (z_mean is not None and z_outlet is not None) else None
 
+        # Validación física de dominio por escala (A, L) y pendiente de cauce (S)
+        # Evita que fórmulas de microcuenca (Kirpich/SCS) o sensibles a S^-0.5 (Passini/Ventura/Clark)
+        # contaminen la mediana/media en macrocuencas o ríos de llanura (S < 0.003 m/m).
+        a_val = float(A) if A is not None else 0.0
+        s_val = float(S) if S is not None else 0.0
+
+        kirpich_ok = bool(A is not None and a_val <= 50.0 and (S is None or s_val >= 0.001))
+        calif_ok = bool(A is not None and a_val <= 50.0 and (S is None or s_val >= 0.002))
+        temez_ok = bool(A is not None and a_val <= 5000.0)
+        giandotti_ok = bool(A is not None and a_val >= 25.0)
+        passini_ok = bool(A is not None and a_val <= 500.0 and s_val >= 0.003)
+        bw_ok = bool(A is not None and a_val <= 5000.0)
         kerby_ok = bool(L is not None and L <= 0.365)
-        jc_ok = bool(A is not None and 65.0 <= A <= 4200.0)
+        vh_ok = bool(A is not None and a_val <= 250.0 and s_val >= 0.003)
+        jc_ok = bool(A is not None and 65.0 <= a_val <= 4200.0)
+        clark_ok = bool(A is not None and a_val <= 500.0 and s_val >= 0.003)
+        scs_ok = bool(A is not None and a_val <= 25.0)
+
         raw = [
-            ("Kirpich (1940)", self._tc_kirpich_min(L, S), True, ""),
-            ("California Culverts Practice (1942)", self._tc_california_culverts_min(L, H_channel), True, ""),
-            ("Témez (1978)", self._tc_temez_min(L, S), True, ""),
-            ("Giandotti (1934)", self._tc_giandotti_min(A, L, H_giandotti), True, ""),
-            ("Passini", self._tc_passini_min(A, L, S), True, ""),
-            ("Bransby-Williams (1922)", self._tc_bransby_williams_min(A, L, S), True, ""),
+            (
+                "Kirpich (1940)",
+                self._tc_kirpich_min(L, S),
+                kirpich_ok,
+                "" if kirpich_ok else "Fuera de dominio (cuencas pequeñas A ≤ 50 km² y S ≥ 0.1 %)",
+            ),
+            (
+                "California Culverts Practice (1942)",
+                self._tc_california_culverts_min(L, H_channel),
+                calif_ok,
+                "" if calif_ok else "Fuera de dominio (cuencas pequeñas de montaña A ≤ 50 km², S ≥ 0.2 %)",
+            ),
+            (
+                "Témez (1978)",
+                self._tc_temez_min(L, S),
+                temez_ok,
+                "" if temez_ok else "Fuera de dominio (A > 5000 km²)",
+            ),
+            (
+                "Giandotti (1934)",
+                self._tc_giandotti_min(A, L, H_giandotti),
+                giandotti_ok,
+                "" if giandotti_ok else "Fuera de dominio (cuencas medianas/grandes A ≥ 25 km²)",
+            ),
+            (
+                "Passini",
+                self._tc_passini_min(A, L, S),
+                passini_ok,
+                "" if passini_ok else "Fuera de dominio (requiere A ≤ 500 km² y S ≥ 0.3 %; diverge en llanuras)",
+            ),
+            (
+                "Bransby-Williams (1922)",
+                self._tc_bransby_williams_min(A, L, S),
+                bw_ok,
+                "" if bw_ok else "Fuera de dominio (A > 5000 km²)",
+            ),
             (
                 "Kerby (1959)",
                 self._tc_kerby_min(L, S),
                 kerby_ok,
                 "" if kerby_ok else "Fuera de dominio (flujo superficial L ≤ 0.365 km)",
             ),
-            ("Ventura-Heras (Área)", self._tc_ventura_heras_min(A, S), True, ""),
+            (
+                "Ventura-Heras (Área)",
+                self._tc_ventura_heras_min(A, S),
+                vh_ok,
+                "" if vh_ok else "Fuera de dominio (requiere A ≤ 250 km² y S ≥ 0.3 %; diverge en llanuras)",
+            ),
             (
                 "Johnstone-Cross (1949)",
                 self._tc_johnstone_cross_min(L, S),
                 jc_ok,
                 "" if jc_ok else "Fuera de dominio (calibrado para 65–4200 km²)",
             ),
-            ("Clark (1945)", self._tc_clark_min(A, S), True, ""),
+            (
+                "Clark (1945)",
+                self._tc_clark_min(A, S),
+                clark_ok,
+                "" if clark_ok else "Fuera de dominio (requiere A ≤ 500 km² y S ≥ 0.3 %; diverge en llanuras)",
+            ),
         ]
 
         # USDA-SCS solo se calcula y reporta si el usuario suministró CN
         if self.curve_number is not None:
             raw.append(
-                (f"USDA-SCS Lag (CN={self.curve_number:.0f})", self._tc_usda_scs_min(L, Y_pct, self.curve_number), True, "")
+                (
+                    f"USDA-SCS Lag (CN={self.curve_number:.0f})",
+                    self._tc_usda_scs_min(L, Y_pct, self.curve_number),
+                    scs_ok,
+                    "" if scs_ok else "Fuera de dominio (NRCS NEH-630 Cap. 15: cuencas rurales A ≤ 25 km²)",
+                )
             )
 
         methods = []

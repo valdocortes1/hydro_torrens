@@ -22,14 +22,15 @@
 -------------------------------------------------------------------------------
 """
 
+import gc
 import logging
 import os
 import tempfile
 
 _LOGGER = logging.getLogger(__name__)
 
-from qgis.PyQt.QtCore import QCoreApplication
-from qgis.PyQt.QtGui import QAction, QColor, QIcon
+from qgis.PyQt.QtCore import QCoreApplication, QUrl
+from qgis.PyQt.QtGui import QAction, QColor, QDesktopServices, QIcon
 
 from qgis.core import (
     Qgis, QgsMessageLog, QgsRasterLayer, QgsVectorLayer, QgsProject,
@@ -37,7 +38,7 @@ from qgis.core import (
     QgsGeometry, QgsPointXY,
 )
 from qgis.gui import QgsMapToolEmitPoint, QgsRubberBand, QgsVertexMarker
-from qgis.PyQt.QtWidgets import QMessageBox, QInputDialog
+from qgis.PyQt.QtWidgets import QMessageBox, QInputDialog, QFileDialog
 
 from .core.saga_wrapper import SAGAHydrologyWrapper
 from .core.symbology import HydrologySymbology
@@ -49,6 +50,10 @@ from .core.dem_diff import DemDiffAnalyzer
 from .core.land_cover_fetcher import LandCoverFetcher
 from .core.hybrid_land_cover import HybridLandCoverFetcher, compute_weighted_cn
 from .core.runoff_coefficient import RunoffCoefficientEngine
+from .core.roughness import HydraulicRoughnessEngine
+from .core.subdivision_diagnostic import SubdivisionDiagnosticEngine
+from .core.flow_calibration import FlowCalibrationEngine
+from .core.semidistributed import SemiDistributedEngine
 from .core.rational_method import RationalMethodEngine
 from .core.unit_hydrographs import UnitHydrographEngine
 from .core.basin_clipper import BasinClipper
@@ -69,11 +74,15 @@ from .core.areal_rainfall import (
     interpolate_isohyets,
 )
 from .core.hydrology_report import HydrologyReportBuilder
+from .core.land_cover_report import LandCoverReportBuilder
+from .core.morphometrics_report import MorphometricsReportBuilder
+from .core.rational_report import RationalReportBuilder
 from .core.report_maps import ReportMapGenerator, get_saved_map_prefs
 from .core.processing_provider import HydroTorrensProvider
 from .core.study_state import StudyState, slugify, same_path
 from .gui import HydroTorrensDialog
 from .gui.basin_bar import BasinBar
+from .gui.export_reports_dialog import ExportReportsDialog, REPORT_SPECS
 
 PROJECT_SCOPE = "HydroTorrens"
 _YES = QMessageBox.StandardButton.Yes
@@ -192,8 +201,18 @@ class HydroTorrens:
             self.dlg.tab_hydrology.run_frequency_idf_requested.connect(self.execute_frequency_idf_processing)
             self.dlg.tab_hydrology.export_html_report_requested.connect(self.execute_export_hydrology_html)
             self.dlg.tab_rational.run_requested.connect(self.execute_rational_processing)
+            self.dlg.tab_rational.delineate_subbasins_requested.connect(self.execute_delineate_subbasins)
+            self.dlg.tab_rational.pick_subbasin_point_requested.connect(self.activate_subbasin_point_tool)
+            self.dlg.tab_rational.export_hechms_requested.connect(self.execute_export_hechms)
+            self.dlg.tab_rational.semidist_topology_edited.connect(self.on_semidist_topology_edited)
+            self.dlg.tab_calibration.run_calibration_requested.connect(self.execute_flow_calibration)
+            self.dlg.tab_calibration.apply_calibrated_params_requested.connect(self.on_apply_calibrated_params)
+            self.dlg.tab_calibration.clear_calibration_requested.connect(self.on_clear_flow_calibration)
+            self.dlg.tab_calibration.export_reports_requested.connect(self.on_export_reports_requested)
             self.dlg.pick_point_requested.connect(self.activate_pour_point_tool)
             self.dlg.pick_discharge_point_requested.connect(self.activate_discharge_point_tool)
+            self.dlg.roughness_overrides_changed.connect(self.on_roughness_overrides_changed)
+            self.dlg.export_roughness_shp_requested.connect(self.execute_export_roughness_shp)
 
             # Barra Estudio / Cuenca, insertada arriba de las pestañas sin
             # tocar main_dialog.py
@@ -201,15 +220,19 @@ class HydroTorrens:
             self.dlg.layout().insertWidget(0, self.bar)
             self.bar.basin_selected.connect(self.on_basin_selected)
             self.bar.new_basin_requested.connect(self.on_new_basin_requested)
+            self.bar.open_study_requested.connect(self.on_open_study_requested)
+            self.bar.step_jump_requested.connect(self._on_step_pill_clicked)
+            self.bar.export_reports_requested.connect(self.on_export_reports_requested)
             self.bar.language_changed.connect(self.on_language_changed)
             self.bar.tutorial_requested.connect(self.open_tutorial)
             self.dlg.file_output_dir.fileChanged.connect(self.on_output_dir_changed)
             self.dlg.cbo_dem.layerChanged.connect(self.on_dem_selected)
             self.dlg.set_map_context_provider(self._collect_map_context)
 
+            recovered_via = None
             if self.state is None:
-                self._load_state_from_project()
-            self._apply_state_to_dialog()
+                recovered_via = self._load_state_from_project()
+            self._apply_state_to_dialog(auto_jump=bool(self.state is not None), recovered_via=recovered_via)
             self.dlg.apply_language()
             self.bar.sync_language_button()
 
@@ -247,9 +270,15 @@ class HydroTorrens:
         return any(same_path(root, t) for t in self._temp_roots.values())
 
     def _remember_in_project(self):
-        # Una carpeta temporal no se recuerda: desaparecerá con el sistema.
+        # Una carpeta temporal no se recuerda en .qgz (desaparecerá con el sistema),
+        # pero sí se conserva la última carpeta permanente en QgsSettings para "Abrir estudio…".
         if self.state is not None and not self._is_temp(self.state.root):
             QgsProject.instance().writeEntry(PROJECT_SCOPE, "study_root", self.state.root)
+            try:
+                from qgis.core import QgsSettings
+                QgsSettings().setValue("hydro_torrens/last_study_root", self.state.root)
+            except Exception as exc:
+                _LOGGER.debug("No se pudo guardar last_study_root en QgsSettings: %s", exc)
 
     def _save_state(self):
         if self.state is None:
@@ -260,16 +289,137 @@ class HydroTorrens:
             self._log(f"⚠️ No se pudo escribir estudio.json: {err}")
         self._remember_in_project()
 
-    def _load_state_from_project(self):
+    def _discover_study_root(self):
+        """
+        Auto-descubrimiento en 3 niveles automáticos (cero pérdida tras reinstalar
+        el plugin en caliente o al reabrir/mover un proyecto QGIS):
+          1. Propiedad `study_root` del proyecto QGIS.
+          2. Capas cargadas en el proyecto actual (priorizando capas etiquetadas
+             por HydroTorrens o salidas conocidas: cuenca_delimitada, dem_filled,
+             red_drenaje, estaciones_influencia, cobertura, rugosidad) subiendo
+             hasta 3 directorios padre en busca de `estudio.json`.
+          3. Carpeta del archivo `.qgz/.qgs` abierto (y subcarpetas inmediatas).
+        """
+        # Nivel 1: entrada explícita del proyecto QGIS
         root, ok = QgsProject.instance().readEntry(PROJECT_SCOPE, "study_root", "")
         if ok and root and os.path.isdir(root):
-            self.state = StudyState.load(root)
+            st = StudyState.load(root)
+            if st is not None:
+                return st, "proyecto QGIS"
+
+        # Nivel 2: capas actualmente cargadas en QGIS (resiste reinstalación, modo temporal y traslados)
+        known_files = {
+            "cuenca_delimitada.shp",
+            "dem_filled.tif",
+            "red_drenaje.shp",
+            "punto_drenaje.shp",
+            "cobertura_clc.shp",
+            "cobertura_hibrida_10m.shp",
+            "rugosidad_manning.shp",
+            "estaciones_influencia.gpkg",
+            "caudal_racional_salida.shp",
+        }
+        candidates = []
+        for lyr in QgsProject.instance().mapLayers().values():
+            src = (lyr.source() or "").split("|")[0].strip()
+            if not src or not os.path.exists(src):
+                continue
+            has_tag = bool(lyr.customProperty("hydro_torrens/role"))
+            is_known = os.path.basename(src).lower() in known_files
+            prio = 0 if has_tag else (1 if is_known else 2)
+            candidates.append((prio, src))
+        candidates.sort(key=lambda t: t[0])
+
+        checked_roots = set()
+        for _, src in candidates:
+            found = StudyState.find_manifest_upwards(src, max_levels=3)
+            if not found:
+                continue
+            norm_f = os.path.normcase(os.path.normpath(found))
+            if norm_f in checked_roots:
+                continue
+            checked_roots.add(norm_f)
+            st = StudyState.load(found)
+            if st is not None:
+                return st, "capas activas de QGIS"
+
+        # Nivel 3: carpeta del proyecto .qgz/.qgs y subcarpetas inmediatas
+        proj_file = (QgsProject.instance().fileName() or "").strip()
+        if proj_file and os.path.isfile(proj_file):
+            proj_dir = os.path.dirname(proj_file)
+            for cand_dir in [proj_dir] + [
+                os.path.join(proj_dir, name)
+                for name in sorted(os.listdir(proj_dir))
+                if os.path.isdir(os.path.join(proj_dir, name))
+            ]:
+                st = StudyState.load(cand_dir)
+                if st is not None:
+                    return st, "carpeta del proyecto QGIS"
+
+        return None, None
+
+    def _load_state_from_project(self):
+        st, via = self._discover_study_root()
+        self.state = st
+        if st is not None:
+            # Si proviene de carpeta temporal aún viva tras reinstalar el plugin, re-asociarla
+            tmp_base = os.path.normcase(os.path.normpath(tempfile.gettempdir()))
+            st_norm = os.path.normcase(os.path.normpath(st.root))
+            if st_norm.startswith(tmp_base) and st.data.get("dem_source"):
+                self._temp_roots[st.data["dem_source"]] = st.root
+        return via
 
     def _on_project_read(self, *_args):
         self.state = None
-        self._load_state_from_project()
+        via = self._load_state_from_project()
         if self.dlg is not None:
-            self._apply_state_to_dialog()
+            self._apply_state_to_dialog(auto_jump=bool(self.state is not None), recovered_via=via)
+
+    def _on_step_pill_clicked(self, tab_index: int):
+        if self.dlg is not None and 0 <= tab_index < self.dlg.tabs.count():
+            self.dlg.tabs.setCurrentIndex(tab_index)
+
+    def on_open_study_requested(self):
+        """Permite abrir cualquier carpeta con estudio previo (estudio.json o legado) en un clic."""
+        if self.dlg is None:
+            return
+        start_dir = ""
+        if self.state is not None and os.path.isdir(self.state.root):
+            start_dir = self.state.root
+        else:
+            try:
+                from qgis.core import QgsSettings
+                saved = str(QgsSettings().value("hydro_torrens/last_study_root", "") or "")
+                if saved and os.path.isdir(saved):
+                    start_dir = saved
+            except Exception as exc:
+                _LOGGER.debug("No se pudo leer last_study_root: %s", exc)
+        if not start_dir:
+            pf = (QgsProject.instance().fileName() or "").strip()
+            if pf and os.path.isfile(pf):
+                start_dir = os.path.dirname(pf)
+
+        chosen = QFileDialog.getExistingDirectory(
+            self.dlg,
+            "Abrir carpeta de estudio previo de HydroTorrens",
+            start_dir,
+        )
+        if not chosen:
+            return
+        found_root = StudyState.find_manifest_upwards(chosen, max_levels=2) or chosen
+        st = StudyState.load(found_root)
+        if st is None:
+            QMessageBox.information(
+                self.dlg,
+                "HydroTorrens",
+                f"No se encontró un estudio previo (estudio.json ni red hídrica previa) en:\n{chosen}",
+            )
+            return
+        self.state = st
+        self._remember_in_project()
+        self._apply_state_to_dialog(auto_jump=True, recovered_via="carpeta seleccionada")
+        if self.state.network_ready():
+            self._ensure_study_and_basin_layers_loaded(self.state.active_slug())
 
     def _on_project_cleared(self, *_args):
         self.state = None
@@ -335,7 +485,7 @@ class HydroTorrens:
         self.state = StudyState.load(path) if os.path.isdir(path) else None
         if self.state is not None:
             self._remember_in_project()
-        self._apply_state_to_dialog()
+        self._apply_state_to_dialog(auto_jump=bool(self.state is not None), recovered_via="carpeta de salida")
         if self.state is not None and self.state.network_ready():
             self._ensure_study_and_basin_layers_loaded(self.state.active_slug())
 
@@ -381,9 +531,9 @@ class HydroTorrens:
         self._sync_study_widgets()
         return slug
 
-    def _apply_state_to_dialog(self):
+    def _apply_state_to_dialog(self, *, auto_jump: bool = False, recovered_via: str = None):
         """Refleja todo el estado en disco en el diálogo (al abrir, cambiar de
-        carpeta o de proyecto)."""
+        carpeta o de proyecto) y salta opcionalmente al siguiente paso pendiente."""
         if self.dlg is None or self.bar is None:
             return
         was = self._applying
@@ -396,6 +546,19 @@ class HydroTorrens:
         finally:
             self._applying = was
         self._refresh_ready_flags()
+
+        if auto_jump and self.state is not None:
+            prog = self.state.detect_progress()
+            if prog.get("completed_count", 0) > 0:
+                target_idx = int(prog.get("next_tab_index", 0))
+                if 0 <= target_idx < self.dlg.tabs.count():
+                    self.dlg.tabs.setCurrentIndex(target_idx)
+                study_name = self.state.data.get("dem_name") or os.path.basename(self.state.root)
+                via_txt = f" ({recovered_via})" if recovered_via else ""
+                self._log(
+                    f"📂 Estudio recuperado automáticamente{via_txt}: «{study_name}» — "
+                    f"{prog['summary_label']}."
+                )
 
     def _sync_study_widgets(self):
         """Carpeta de salida + barra de estudio/cuenca."""
@@ -523,10 +686,31 @@ class HydroTorrens:
             rat_payload = st.load_results(slug, "rational_method")
             if rat_payload and rat_payload.get("primary_rows"):
                 d.tab_rational.display_results(rat_payload)
+                d.tab_calibration.set_step6_context(rat_payload)
             else:
                 d.tab_rational.clear_results()
+                d.tab_calibration.set_step6_context(None)
         except Exception as err:
             self._log(f"Aviso: no se pudo restaurar el Caudal Racional: {err}")
+
+        try:
+            cal_payload = st.load_results(slug, "flow_calibration")
+            d.tab_calibration.display_results(cal_payload if (cal_payload and cal_payload.get("enabled")) else None)
+        except Exception as err:
+            self._log(f"Aviso: no se pudo restaurar la Calibración Hidrométrica: {err}")
+
+    def _mark_step_and_notify(self, slug: str, step_num: int, reason: str) -> None:
+        """Registra recálculo de step_num en el DAG y notifica si pasos posteriores quedaron en ámbar."""
+        st = self.state
+        if not (st and slug):
+            return
+        marked = st.mark_step_updated(slug, step_num, reason=reason)
+        self._save_state()
+        if marked and self.dlg is not None:
+            m_txt = ", ".join(str(s) for s in marked)
+            self.dlg.log_message(
+                f"⚠️ Cambio en {reason}: Paso(s) {m_txt} marcados en ámbar (⚠) para recalcular antes de exportar informes."
+            )
 
     def _refresh_ready_flags(self):
         """Habilita las pestañas según los archivos que EXISTEN en disco."""
@@ -539,6 +723,8 @@ class HydroTorrens:
         self.dlg.set_watershed_ready(net_ready)
         self.dlg.set_morphometrics_ready(basin_ready)
         self.dlg.set_land_cover_ready(basin_ready)
+        if self.bar is not None:
+            self.bar.set_progress(st.detect_progress(slug) if st is not None else None)
         self.dlg.set_hydrology_ready(basin_ready)
         self._refresh_rational_context()
 
@@ -579,9 +765,13 @@ class HydroTorrens:
             morpho_payload=morph,
             runoff_c_payload=runoff_c_payload,
             cn_summary=land.get("cn_summary"),
+            land_cover_payload=land,
+            freq_payload=freq,
             has_idf=has_idf,
             p10_24h_mm=float(p10_val) if p10_val else None,
         )
+        sd_topo = st.load_results(slug, "semidist_topology")
+        self.dlg.tab_rational.set_semidist_topology(sd_topo)
 
     def _reset_pour_point_ui(self):
         d = self.dlg
@@ -609,9 +799,12 @@ class HydroTorrens:
         d = self.dlg
         d._last_land_cover_stats = None
         d._last_land_cover_meta = {}
+        d._lc_roughness_overrides = {}
         d.table_land_cover.setRowCount(0)
         d.btn_export_land_cover_csv.setEnabled(False)
         d.btn_export_land_cover_html.setEnabled(False)
+        d.btn_export_roughness_shp.setEnabled(False)
+        d.btn_reset_roughness.setEnabled(False)
         d.btn_apply_cn_to_tc.setEnabled(False)
         d.sync_cn_from_land_cover(None)
         d._plot_land_cover_chart([])
@@ -1042,6 +1235,42 @@ class HydroTorrens:
         canvas.setMapTool(self._previous_map_tool)
         self.map_tool = None
 
+    def activate_subbasin_point_tool(self):
+        """Activa el clic en el mapa para marcar puntos de control / confluencias de subcuencas."""
+        canvas = self.iface.mapCanvas()
+        self._previous_map_tool = canvas.mapTool()
+        self.map_tool = QgsMapToolEmitPoint(canvas)
+        self.map_tool.canvasClicked.connect(self.on_subbasin_point_picked)
+        canvas.setMapTool(self.map_tool)
+        self.iface.messageBar().pushInfo(
+            "HydroTorrens",
+            "Haz clic en el mapa sobre una confluencia o punto de control para cerrar una subcuenca.",
+        )
+
+    def on_subbasin_point_picked(self, point, _button):
+        """Captura un punto de control de subcuenca en el CRS del MDE y lo registra en Paso 6."""
+        canvas = self.iface.mapCanvas()
+        canvas_crs = canvas.mapSettings().destinationCrs()
+        target_crs = self.state.crs() if self.state else None
+        if target_crs is None and self.dlg is not None:
+            dem = self.dlg.cbo_dem.currentLayer()
+            target_crs = dem.crs() if dem else None
+        target_crs = target_crs or canvas_crs
+        if canvas_crs != target_crs:
+            transform = QgsCoordinateTransform(canvas_crs, target_crs, QgsProject.instance())
+            point = transform.transform(point)
+
+        px, py = float(point.x()), float(point.y())
+        if self.dlg:
+            self.dlg.tab_rational.add_subbasin_control_point(px, py)
+            self.dlg.raise_()
+            self.dlg.activateWindow()
+        self.iface.messageBar().pushInfo(
+            "HydroTorrens", f"Punto de control de subcuenca registrado: ({px:.2f}, {py:.2f})."
+        )
+        canvas.setMapTool(self._previous_map_tool)
+        self.map_tool = None
+
     def activate_discharge_point_tool(self):
         """Activa el clic en lienzo para ubicar el punto de descarga pluvial sobre el cauce D8."""
         canvas = self.iface.mapCanvas()
@@ -1075,6 +1304,42 @@ class HydroTorrens:
             self.dlg.activateWindow()
         self.iface.messageBar().pushInfo(
             "HydroTorrens", f"Punto de descarga pluvial capturado: ({dx:.2f}, {dy:.2f})."
+        )
+        canvas.setMapTool(self._previous_map_tool)
+        self.map_tool = None
+
+    def activate_subbasin_point_tool(self):
+        """Activa el clic en el mapa para marcar puntos de control / confluencias de subcuencas."""
+        canvas = self.iface.mapCanvas()
+        self._previous_map_tool = canvas.mapTool()
+        self.map_tool = QgsMapToolEmitPoint(canvas)
+        self.map_tool.canvasClicked.connect(self.on_subbasin_point_picked)
+        canvas.setMapTool(self.map_tool)
+        self.iface.messageBar().pushInfo(
+            "HydroTorrens",
+            "Haz clic en el mapa sobre una confluencia o punto de control para cerrar una subcuenca.",
+        )
+
+    def on_subbasin_point_picked(self, point, _button):
+        """Captura un punto de control de subcuenca en el CRS del MDE y lo registra en Paso 6."""
+        canvas = self.iface.mapCanvas()
+        canvas_crs = canvas.mapSettings().destinationCrs()
+        target_crs = self.state.crs() if self.state else None
+        if target_crs is None and self.dlg is not None:
+            dem = self.dlg.cbo_dem.currentLayer()
+            target_crs = dem.crs() if dem else None
+        target_crs = target_crs or canvas_crs
+        if canvas_crs != target_crs:
+            transform = QgsCoordinateTransform(canvas_crs, target_crs, QgsProject.instance())
+            point = transform.transform(point)
+
+        px, py = float(point.x()), float(point.y())
+        if self.dlg:
+            self.dlg.tab_rational.add_subbasin_control_point(px, py)
+            self.dlg.raise_()
+            self.dlg.activateWindow()
+        self.iface.messageBar().pushInfo(
+            "HydroTorrens", f"Punto de control de subcuenca registrado: ({px:.2f}, {py:.2f})."
         )
         canvas.setMapTool(self._previous_map_tool)
         self.map_tool = None
@@ -1541,9 +1806,9 @@ class HydroTorrens:
 
             # Capas anteriores de esta cuenca (quedarían obsoletas o bloqueadas)
             for step in (
-                "watershed", "morphometrics", "land_cover",
+                "watershed", "morphometrics", "land_cover", "land_cover_roughness",
                 "hydrology_stations", "hydrology_stations_final",
-                "hydrology_isohyets", "rational",
+                "hydrology_isohyets", "rational", "semidist",
             ):
                 self._remove_tagged_layers(step, slug)
 
@@ -1644,18 +1909,22 @@ class HydroTorrens:
                     slope_clipped_tif = None
                     slope_clipped_layer = None
 
-            # Estado persistente de la cuenca; sus resultados anteriores quedan obsoletos
+            # Estado persistente de la cuenca; sus resultados anteriores (Pasos 3–7) se reinician limpiamente
+            st.reset_basin_downstream(slug)
             st.update_basin(
                 slug,
                 pour_x=pour_x, pour_y=pour_y, upslope_method=upslope_method,
                 watershed_shp=st.rel(watershed_shp), pour_shp=st.rel(pour_point_shp),
                 slope_clipped_tif=st.rel(slope_clipped_tif) if slope_clipped_tif else None,
             )
-            st.clear_results(slug)
             self._save_state()
             self._clear_morphometrics_ui()
             self._clear_land_cover_ui()
             self._clear_hydrology_ui()
+            self.dlg.tab_rational.clear_results()
+            self.dlg.tab_rational.set_semidist_topology(None)
+            self.dlg.tab_calibration.set_step6_context(None)
+            self.dlg.tab_calibration.display_results(None)
 
             basin_group = self._basin_group(slug)
             for layer in (pour_point_layer, watershed_layer, slope_clipped_layer):
@@ -1834,7 +2103,8 @@ class HydroTorrens:
             except (OSError, TypeError, ValueError) as save_err:
                 self.dlg.log_message(f"⚠️ No se pudieron guardar los resultados para reabrirlos: {save_err}")
             st.update_basin(slug, morphometrics_done=True)
-            self._save_state()
+            self._mark_step_and_notify(slug, 4, "Paso 4 (Morfometría / Tc)")
+            self.dlg.tab_rational.mark_upstream_dirty(morpho=True)
 
             # 4. Cauce Principal + capas recortadas a la cuenca
             main_channel_shp = os.path.join(clip_dir, "cauce_principal.shp")
@@ -1978,6 +2248,7 @@ class HydroTorrens:
         custom_code_field = inputs.get('custom_code_field')
         compute_cn = bool(inputs.get('compute_cn', False))
         compute_runoff_c = bool(inputs.get('compute_runoff_c', True))
+        compute_roughness = bool(inputs.get('compute_roughness', True))
         hsg = str(inputs.get('hsg', 'B'))
 
         custom_src_path = None
@@ -2028,6 +2299,7 @@ class HydroTorrens:
 
             if source_mode != "custom_vector" or not same_path(custom_src_path, os.path.join(work_dir, "cobertura_cuenca.shp")):
                 self._remove_tagged_layers("land_cover", slug)
+            self._remove_tagged_layers("land_cover_roughness", slug)
 
             osm_status = "disabled"
             if source_mode == "hybrid_10m":
@@ -2135,6 +2407,41 @@ class HydroTorrens:
                     runoff_c_summary = {"enabled": False}
                     runoff_c_layer = None
 
+            # Rugosidad Hidráulica 2D (Manning n editable + Strickler Ks + Nikuradse ks)
+            roughness_summary = {"enabled": False}
+            roughness_layer = None
+            roughness_shp = os.path.join(work_dir, "rugosidad_manning.shp")
+            if compute_roughness and stats:
+                try:
+                    roughness_summary = HydraulicRoughnessEngine.compute_roughness_summary(stats)
+                    if roughness_summary.get("enabled"):
+                        roughness_shp = HydraulicRoughnessEngine.export_roughness_shapefile(
+                            land_cover_shp_path=land_cover_shp,
+                            output_shp_path=roughness_shp,
+                            roughness_summary=roughness_summary,
+                            log_callback=self.dlg.log_message,
+                        )
+                        aux_tables = HydraulicRoughnessEngine.export_auxiliary_tables(
+                            roughness_summary, work_dir
+                        )
+                        roughness_summary["shapefile_path"] = roughness_shp
+                        roughness_summary["auxiliary_tables"] = aux_tables
+                        roughness_layer = QgsVectorLayer(
+                            roughness_shp, f"Rugosidad_Manning_{slug}", "ogr"
+                        )
+                        if roughness_layer.isValid():
+                            HydrologySymbology.style_manning_roughness(
+                                roughness_layer,
+                                field_name="MANNING_N",
+                                log_callback=self.dlg.log_message,
+                            )
+                        else:
+                            roughness_layer = None
+                except Exception as rn_err:
+                    self.dlg.log_message(f"⚠️ No se pudo generar capa de Rugosidad Hidráulica: {rn_err}")
+                    roughness_summary = {"enabled": False}
+                    roughness_layer = None
+
             lc_payload = {
                 "basin_name": basin.get("name") or slug,
                 "field": dissolve_field,
@@ -2145,6 +2452,7 @@ class HydroTorrens:
                 "osm_status": osm_status,
                 "cn_summary": cn_summary,
                 "runoff_c_summary": runoff_c_summary,
+                "roughness_summary": roughness_summary,
                 "stats": stats,
             }
             self.dlg.display_land_cover(stats, metadata=lc_payload)
@@ -2158,8 +2466,32 @@ class HydroTorrens:
                 land_cover_field=dissolve_field,
                 land_cover_shp=st.rel(land_cover_shp) if os.path.isfile(land_cover_shp) else None,
                 runoff_c_shp=st.rel(runoff_c_shp) if runoff_c_summary.get("enabled") else None,
+                roughness_shp=st.rel(roughness_shp) if roughness_summary.get("enabled") and os.path.isfile(roughness_shp) else None,
             )
-            self._save_state()
+            self._mark_step_and_notify(slug, 3, "Paso 3 (Coberturas / CN / Rugosidad)")
+            self.dlg.tab_rational.mark_upstream_dirty(land_cover=True)
+            # Resincronizar CN zonal y rugosidad en subcuencas semi-distribuidas ya delimitadas
+            existing_sd = st.load_results(slug, "semidist_topology")
+            if existing_sd and (existing_sd.get("subbasins") or []):
+                cn_map_s3 = {
+                    str(s.get("code")): float(s["cn"])
+                    for s in (stats or [])
+                    if s.get("code") and s.get("cn") is not None
+                }
+                def_cn_s3 = float((cn_summary or {}).get("cn_amc2") or 72.0)
+                existing_sd, sd_changed = SemiDistributedEngine.refresh_topology_from_step3(
+                    existing_sd,
+                    land_cover_shp=land_cover_shp if os.path.isfile(land_cover_shp) else None,
+                    cn_by_code=cn_map_s3,
+                    default_cn=def_cn_s3,
+                    roughness_shp=roughness_shp if os.path.isfile(roughness_shp) else None,
+                    log_callback=self.dlg.log_message,
+                )
+                if sd_changed:
+                    existing_sd.pop("user_edited_cn", None)
+                    st.save_results(slug, "semidist_topology", existing_sd)
+                    self._save_state()
+                    self.dlg.tab_rational.set_semidist_topology(existing_sd)
 
             project = QgsProject.instance()
             project.addMapLayer(land_cover_layer, False)
@@ -2175,6 +2507,10 @@ class HydroTorrens:
                 project.addMapLayer(runoff_c_layer, False)
                 self._tag(runoff_c_layer, "land_cover", slug)
                 land_cover_group.addLayer(runoff_c_layer)
+            if roughness_layer is not None:
+                project.addMapLayer(roughness_layer, False)
+                self._tag(roughness_layer, "land_cover_roughness", slug)
+                land_cover_group.addLayer(roughness_layer)
             land_cover_group.setItemVisibilityChecked(True)
             land_cover_group.setExpanded(True)
             self._activate_study_visibility(active_slug=slug)
@@ -2191,6 +2527,119 @@ class HydroTorrens:
             self.dlg.log_message(error_msg)
             QgsMessageLog.logMessage(error_msg, "HydroTorrens", Qgis.MessageLevel.Critical)
 
+        finally:
+            self._set_busy(False)
+            self.dlg.set_processing_state(False)
+            self._refresh_ready_flags()
+
+    def on_roughness_overrides_changed(self, roughness_summary: dict):
+        """Persiste en estudio.json los coeficientes n de Manning editados por el usuario."""
+        st = self.state
+        slug = st.active_slug() if st else None
+        if not (st and slug):
+            return
+        try:
+            payload = st.load_results(slug, "land_cover") or {}
+            if payload:
+                payload["roughness_summary"] = dict(roughness_summary)
+                st.save_results(slug, "land_cover", payload)
+                self._mark_step_and_notify(slug, 3, "Paso 3 (Rugosidad Manning editada)")
+                self._refresh_ready_flags()
+        except (OSError, TypeError, ValueError) as save_err:
+            self.dlg.log_message(f"⚠️ No se pudo persistir la rugosidad editada: {save_err}")
+
+    def execute_export_roughness_shp(self, roughness_summary: dict):
+        """
+        Regenera/exporta rugosidad_manning.shp (+ tablas Iber y HEC-RAS) con los
+        coeficientes n actuales (incluidos ajustes del usuario) y actualiza la capa en QGIS.
+        """
+        st = self.state
+        slug = st.active_slug() if st else None
+        if not (st and slug):
+            return
+        land_cover_shp = st.basin_path(slug, "land_cover_shp")
+        work_dir = st.basin_dir(slug, create=True)
+        if not (land_cover_shp and os.path.isfile(land_cover_shp)):
+            QMessageBox.warning(
+                self.dlg,
+                "HydroTorrens",
+                "No se encontró la capa vectorial base de Cobertura de la Tierra.\n"
+                "Ejecuta primero «Obtener Cobertura de la Tierra».",
+            )
+            return
+
+        default_shp = os.path.join(work_dir, "rugosidad_manning.shp")
+        chosen_path, _ = QFileDialog.getSaveFileName(
+            self.dlg,
+            "Exportar Shapefile de Rugosidad Hidráulica (HEC-RAS / Iber / TELEMAC)",
+            default_shp,
+            "ESRI Shapefile (*.shp)",
+        )
+        if not chosen_path:
+            return
+
+        try:
+            self.dlg.set_processing_state(True)
+            self._set_busy(True)
+            self._remove_tagged_layers("land_cover_roughness", slug)
+
+            out_shp = HydraulicRoughnessEngine.export_roughness_shapefile(
+                land_cover_shp_path=land_cover_shp,
+                output_shp_path=chosen_path,
+                roughness_summary=roughness_summary,
+                log_callback=self.dlg.log_message,
+            )
+            out_dir = os.path.dirname(out_shp)
+            aux_tables = HydraulicRoughnessEngine.export_auxiliary_tables(
+                roughness_summary, out_dir
+            )
+
+            updated_summary = dict(roughness_summary)
+            updated_summary["shapefile_path"] = out_shp
+            updated_summary["auxiliary_tables"] = aux_tables
+
+            payload = st.load_results(slug, "land_cover") or {}
+            if payload:
+                payload["roughness_summary"] = updated_summary
+                st.save_results(slug, "land_cover", payload)
+            self.dlg._last_land_cover_meta["roughness_summary"] = updated_summary
+
+            st.update_basin(slug, roughness_shp=st.rel(out_shp))
+            self._save_state()
+
+            roughness_layer = QgsVectorLayer(out_shp, f"Rugosidad_Manning_{slug}", "ogr")
+            if roughness_layer.isValid():
+                HydrologySymbology.style_manning_roughness(
+                    roughness_layer,
+                    field_name="MANNING_N",
+                    log_callback=self.dlg.log_message,
+                )
+                project = QgsProject.instance()
+                project.addMapLayer(roughness_layer, False)
+                self._tag(roughness_layer, "land_cover_roughness", slug)
+                basin_group = self._basin_group(slug)
+                land_cover_group = (
+                    basin_group.findGroup("🌱 Cobertura de la Tierra")
+                    or basin_group.addGroup("🌱 Cobertura de la Tierra")
+                )
+                land_cover_group.addLayer(roughness_layer)
+                land_cover_group.setItemVisibilityChecked(True)
+                land_cover_group.setExpanded(True)
+                if self.iface and self.iface.mapCanvas():
+                    self.iface.mapCanvas().refreshAllLayers()
+
+            QMessageBox.information(
+                self.dlg,
+                "HydroTorrens",
+                "Rugosidad Hidráulica 2D exportada y actualizada en QGIS:\n\n"
+                f"• Shapefile (HEC-RAS / Iber / TELEMAC): {out_shp}\n"
+                f"• Tabla Iber: {aux_tables['iber_txt']}\n"
+                f"• Tabla HEC-RAS CSV: {aux_tables['hecras_csv']}",
+            )
+        except Exception as err:
+            error_msg = f"❌ No se pudo exportar el shapefile de rugosidad: {err}"
+            self.dlg.log_message(error_msg)
+            QMessageBox.warning(self.dlg, "HydroTorrens", error_msg)
         finally:
             self._set_busy(False)
             self.dlg.set_processing_state(False)
@@ -2411,16 +2860,27 @@ class HydroTorrens:
             updated_stations, cells_ogr, crs_wkt = StationSpatialSelector.recompute_weights_for_subset(
                 watershed_shp, station_objs, set(included_codes)
             )
+            active_stations = [s for s in updated_stations if s.included]
+            prev_excl = {
+                str(e.get("code", "")).strip(): dict(e)
+                for e in (payload.get("user_excluded_stations") or [])
+                if isinstance(e, dict) and e.get("code")
+            }
+            for s in updated_stations:
+                if not s.included:
+                    prev_excl[str(s.code).strip()] = {"code": str(s.code), "name": str(s.name)}
+                else:
+                    prev_excl.pop(str(s.code).strip(), None)
 
             stations_gpkg = os.path.join(hydro_dir, "estaciones_influencia.gpkg")
             thiessen_gpkg = os.path.join(hydro_dir, "thiessen_cuenca.gpkg")
             stations_gpkg = StationSpatialSelector.export_stations_gpkg(
-                updated_stations, crs_wkt, stations_gpkg
+                active_stations, crs_wkt, stations_gpkg
             )
-            inc_count = sum(1 for s in updated_stations if s.included)
+            inc_count = len(active_stations)
             if inc_count >= 2:
                 thiessen_gpkg = StationSpatialSelector.export_thiessen_gpkg(
-                    updated_stations, cells_ogr, crs_wkt, thiessen_gpkg
+                    active_stations, cells_ogr, crs_wkt, thiessen_gpkg
                 )
             else:
                 thiessen_gpkg = None
@@ -2433,16 +2893,22 @@ class HydroTorrens:
                 thiessen_gpkg=st.rel(thiessen_gpkg) if thiessen_gpkg else None,
             )
 
-            payload["single_station_mode"] = (len(included_codes) == 1)
-            payload["stations"] = [s.to_dict() for s in updated_stations]
+            payload["single_station_mode"] = (inc_count == 1)
+            payload["stations"] = [s.to_dict() for s in active_stations]
+            payload["user_excluded_stations"] = [prev_excl[k] for k in sorted(prev_excl)]
             self.dlg.tab_hydrology.display_results(payload)
             st.save_results(slug, "stations_influence", payload)
-            self._save_state()
+            self._mark_step_and_notify(slug, 5, "Paso 5 (Estaciones / Thiessen)")
 
             self._load_hydrology_layers(slug, stations_gpkg, thiessen_gpkg)
             self.dlg.tabs.setCurrentWidget(self.dlg.tab_hydrology)
+            excl_note = (
+                f" ({len(prev_excl)} excluida(s) manualmente del análisis y Mapa 3A)"
+                if prev_excl
+                else ""
+            )
             self.dlg.log_message(
-                f"Pesos de Thiessen recalculados para {len(included_codes)} estación(es).", 100
+                f"Pesos de Thiessen recalculados para {inc_count} estación(es) activa(s){excl_note}.", 100
             )
         except Exception as err:
             error_msg = f"Error al recalcular pesos de Thiessen: {err}"
@@ -3315,7 +3781,7 @@ class HydroTorrens:
             self.dlg.tab_hydrology.display_frequency_idf_results(freq_payload)
             st.save_results(slug, "hydrology_frequency_idf", freq_payload)
             st.update_basin(slug, hydrology_freq_idf_done=True)
-            self._save_state()
+            self._mark_step_and_notify(slug, 5, "Paso 5 (Frecuencias P24h / IDF)")
 
             if isohyets_by_tr:
                 self._load_isohyets_group(slug, isohyets_by_tr, active_tr=ref_iso_tr)
@@ -3368,14 +3834,18 @@ class HydroTorrens:
         )
         iso_dir = os.path.join(bdir, "hidrologia", "isoyetas")
         iso_tr100_tif = _first_existing(
+            os.path.join(iso_dir, "Tr_100", "isoyetas_P24h_Tr100.tif"),
             os.path.join(iso_dir, "Tr100", "isoyetas_P24h_Tr100.tif"),
             os.path.join(iso_dir, "isoyetas_P24h_Tr100.tif"),
         )
         iso_tr100_gpkg = _first_existing(
+            os.path.join(iso_dir, "Tr_100", "isoyetas_P24h_Tr100.gpkg"),
             os.path.join(iso_dir, "Tr100", "isoyetas_P24h_Tr100.gpkg"),
             os.path.join(iso_dir, "isoyetas_P24h_Tr100.gpkg"),
         )
 
+        sd_topo = st.load_results(slug, "semidist_topology") or {}
+        sd_dir = os.path.join(bdir, "semidistribuido")
         return {
             "basin_name": basin.get("name", slug),
             "slug": slug,
@@ -3393,6 +3863,21 @@ class HydroTorrens:
                 st.basin_path(slug, "runoff_c_shp"),
                 os.path.join(bdir, "coeficiente_escorrentia_c.shp"),
             ),
+            "roughness_shp": _first_existing(
+                st.basin_path(slug, "roughness_shp"),
+                os.path.join(bdir, "rugosidad_manning.shp"),
+            ),
+            "subbasins_shp": _first_existing(
+                st.basin_path(slug, "subbasins_shp"),
+                sd_topo.get("subbasins_shp"),
+                os.path.join(sd_dir, "subcuencas_hechms.shp"),
+            ),
+            "reaches_shp": _first_existing(
+                st.basin_path(slug, "reaches_shp"),
+                sd_topo.get("reaches_shp"),
+                os.path.join(sd_dir, "tramos_hechms.shp"),
+            ),
+            "subbasins_summary": sd_topo.get("subbasins") or None,
             "stations_final_gpkg": st.basin_path(slug, "stations_final_gpkg"),
             "stations_gpkg": st.basin_path(slug, "stations_gpkg"),
             "thiessen_final_gpkg": st.basin_path(slug, "thiessen_final_gpkg"),
@@ -3455,6 +3940,7 @@ class HydroTorrens:
                     log_callback=self.dlg.log_message,
                 )
 
+            sd_topo_h = st.load_results(slug, "semidist_topology") or {}
             saved = HydrologyReportBuilder.write_report(
                 output_html_path,
                 basin_name=basin_name,
@@ -3463,6 +3949,7 @@ class HydroTorrens:
                 freq_payload=freq_payload,
                 ams_by_station=ams_by_station or None,
                 map_figures=map_figures,
+                subbasins_summary=sd_topo_h.get("subbasins") or None,
             )
             extra = ""
             if map_figures and any(m.get("png_400") for m in map_figures.values()):
@@ -3475,6 +3962,236 @@ class HydroTorrens:
             error_msg = f"No se pudo generar el reporte HTML: {err}"
             self.dlg.log_message(error_msg)
             QMessageBox.warning(self.dlg, "HydroTorrens", error_msg)
+
+    def on_export_reports_requested(self):
+        """Abre el selector unificado de informes HTML5 y genera en bloque los seleccionados."""
+        st = self.state
+        slug = st.active_slug() if st else None
+        if not (st and slug and st.basin_ready(slug)):
+            QMessageBox.information(
+                self.dlg,
+                "HydroTorrens",
+                "Primero delimita una cuenca y ejecuta al menos uno de los Pasos 3 a 6 para generar informes HTML.",
+            )
+            return
+
+        basin = st.basin(slug) or {}
+        basin_name = basin.get("name") or slug
+        land = st.load_results(slug, "land_cover") or {}
+        morph = st.load_results(slug, "morphometrics") or {}
+        stations_p = st.load_results(slug, "stations_influence")
+        qc_p = st.load_results(slug, "hydrology_qc")
+        freq_p = st.load_results(slug, "hydrology_frequency_idf")
+        rat_p = st.load_results(slug, "rational_method") or {}
+        cal_p = st.load_results(slug, "flow_calibration") or {}
+
+        prog_cur = st.detect_progress(slug)
+        availability = {
+            "land_cover": bool(land.get("stats")),
+            "morphometrics": bool(morph.get("basic")),
+            "hydrology": bool(stations_p or qc_p or freq_p),
+            "rational": bool(rat_p.get("primary_rows")),
+            "has_calibration": bool(cal_p.get("enabled") and cal_p.get("observed_quantiles_m3s")),
+            "stale_steps": prog_cur.get("stale_steps") or {},
+        }
+        if not any(availability[k] for k in ("land_cover", "morphometrics", "hydrology", "rational")):
+            QMessageBox.information(
+                self.dlg,
+                "HydroTorrens",
+                "Aún no hay resultados listos para exportar (completa al menos el Paso 3 o el Paso 4).",
+            )
+            return
+
+        default_out = st.basin_dir(slug, create=True)
+        dlg = ExportReportsDialog(
+            basin_name=basin_name,
+            availability=availability,
+            default_output_dir=default_out,
+            parent=self.dlg,
+        )
+        if not dlg.exec():
+            return
+
+        opts = dlg.selected_options()
+        selected_keys = opts["reports"]
+        out_dir = opts["output_dir"] or default_out
+        if not selected_keys:
+            return
+
+        os.makedirs(out_dir, exist_ok=True)
+        # Sincronizar botón de estilo de mapas en BasinBar si el usuario lo cambió en el diálogo
+        self.bar.sync_language_button()
+
+        include_maps = bool(opts["include_maps"])
+        export_400 = bool(opts["export_400dpi"])
+        style_key = str(opts["style_key"])
+        plates_dir = os.path.join(out_dir, "mapas") if (include_maps and export_400) else None
+
+        ctx = self._collect_map_context()
+        sd_topo = st.load_results(slug, "semidist_topology") or {}
+        subbasins_summary = sd_topo.get("subbasins") or None
+        spec_by_key = {s["key"]: s for s in REPORT_SPECS}
+
+        generated: list[str] = []
+        errors: list[str] = []
+        total_sel = len(selected_keys)
+
+        try:
+            self.dlg.set_processing_state(True)
+            self._set_busy(True)
+            self.dlg.log_message(
+                f"=== EXPORTACIÓN UNIFICADA DE INFORMES HTML ({total_sel} seleccionado(s)) ===", 5
+            )
+
+            for idx, rkey in enumerate(selected_keys, 1):
+                fname = spec_by_key[rkey]["filename"]
+                out_path = os.path.join(out_dir, fname)
+                pct_base = int(10 + 85 * (idx - 1) / max(total_sel, 1))
+                try:
+                    if rkey == "land_cover":
+                        self.dlg.log_message(f"[{idx}/{total_sel}] Generando {fname}…", pct_base)
+                        maps_lc = (
+                            ReportMapGenerator.build_land_cover_maps(
+                                ctx,
+                                land,
+                                style_key=style_key,
+                                plates_dir=plates_dir,
+                                export_400dpi=export_400,
+                                log_callback=self.dlg.log_message,
+                            )
+                            if (ctx and include_maps)
+                            else None
+                        )
+                        LandCoverReportBuilder.write_report(
+                            out_path,
+                            basin_name=basin_name,
+                            stats=land.get("stats") or [],
+                            source_label=land.get("source_label") or "CORINE Land Cover",
+                            clc_level_label=land.get("clc_level_label") or "Nivel 3",
+                            osm_counts=land.get("osm_counts"),
+                            cn_summary=land.get("cn_summary"),
+                            runoff_c_summary=land.get("runoff_c_summary"),
+                            roughness_summary=land.get("roughness_summary"),
+                            subbasins_summary=subbasins_summary,
+                            map_figures=maps_lc,
+                        )
+                        generated.append(out_path)
+
+                    elif rkey == "morphometrics":
+                        self.dlg.log_message(f"[{idx}/{total_sel}] Generando {fname}…", pct_base)
+                        maps_mo = (
+                            ReportMapGenerator.build_morphometrics_maps(
+                                ctx,
+                                morph,
+                                style_key=style_key,
+                                plates_dir=plates_dir,
+                                export_400dpi=export_400,
+                                log_callback=self.dlg.log_message,
+                            )
+                            if (ctx and include_maps)
+                            else None
+                        )
+                        MorphometricsReportBuilder.write_report(
+                            out_path,
+                            morph,
+                            basin_name=basin_name,
+                            map_figures=maps_mo,
+                            subbasins_summary=subbasins_summary,
+                        )
+                        generated.append(out_path)
+
+                    elif rkey == "hydrology":
+                        import pandas as pd
+
+                        self.dlg.log_message(f"[{idx}/{total_sel}] Generando {fname}…", pct_base)
+                        ams_by_station: dict[str, list[dict]] = {}
+                        ams_dir = os.path.join(st.basin_dir(slug, create=False), "hidrologia", "ams")
+                        if os.path.isdir(ams_dir):
+                            for fn_a in sorted(os.listdir(ams_dir)):
+                                if fn_a.startswith("ams_24h_") and fn_a.endswith(".csv"):
+                                    code = fn_a[len("ams_24h_") : -len(".csv")]
+                                    try:
+                                        df_a = pd.read_csv(os.path.join(ams_dir, fn_a))
+                                        if "Año" in df_a.columns and "Valor_Anual" in df_a.columns:
+                                            ams_by_station[code] = [
+                                                {"year": int(r["Año"]), "value_mm": round(float(r["Valor_Anual"]), 2)}
+                                                for _, r in df_a.dropna(subset=["Año", "Valor_Anual"]).sort_values("Año").iterrows()
+                                            ]
+                                    except (OSError, ValueError, KeyError) as exc:
+                                        _LOGGER.debug("Serie AMS omitida en exportacion por lotes: %s", exc)
+                        maps_hy = (
+                            ReportMapGenerator.build_hydrology_maps(
+                                ctx,
+                                stations_payload=stations_p,
+                                freq_payload=freq_p,
+                                style_key=style_key,
+                                plates_dir=plates_dir,
+                                export_400dpi=export_400,
+                                log_callback=self.dlg.log_message,
+                            )
+                            if (ctx and include_maps)
+                            else None
+                        )
+                        HydrologyReportBuilder.write_report(
+                            out_path,
+                            basin_name=basin_name,
+                            stations_payload=stations_p,
+                            qc_payload=qc_p,
+                            freq_payload=freq_p,
+                            ams_by_station=ams_by_station or None,
+                            map_figures=maps_hy,
+                            subbasins_summary=subbasins_summary,
+                        )
+                        generated.append(out_path)
+
+                    elif rkey == "rational":
+                        self.dlg.log_message(f"[{idx}/{total_sel}] Generando {fname}…", pct_base)
+                        rat_for_report = dict(rat_p)
+                        if cal_p.get("enabled") and cal_p.get("observed_quantiles_m3s"):
+                            rat_for_report["flow_calibration"] = cal_p
+                        maps_ra = (
+                            ReportMapGenerator.build_rational_maps(
+                                ctx,
+                                rat_for_report,
+                                style_key=style_key,
+                                plates_dir=plates_dir,
+                                export_400dpi=export_400,
+                                log_callback=self.dlg.log_message,
+                            )
+                            if (ctx and include_maps)
+                            else None
+                        )
+                        RationalReportBuilder.write_report(
+                            out_path,
+                            rat_for_report,
+                            basin_name=basin_name,
+                            map_figures=maps_ra,
+                        )
+                        generated.append(out_path)
+                except Exception as err_r:
+                    errors.append(f"{fname}: {err_r}")
+                    self.dlg.log_message(f"⚠️ Error al generar {fname}: {err_r}")
+
+            self.dlg.log_message(
+                f"✅ Exportación finalizada: {len(generated)} informe(s) en {out_dir}.", 100
+            )
+            summary_lines = [f"• {os.path.basename(p)}" for p in generated]
+            if plates_dir and os.path.isdir(plates_dir):
+                summary_lines.append(f"\nLáminas 400 DPI (PNG/PDF): {plates_dir}")
+            if errors:
+                summary_lines.append("\nErrores:\n" + "\n".join(f"• {e}" for e in errors))
+
+            msg = (
+                f"Se generaron {len(generated)} informe(s) HTML5 en:\n{out_dir}\n\n"
+                + "\n".join(summary_lines)
+                + "\n\n¿Deseas abrir la carpeta de salida ahora?"
+            )
+            ans = QMessageBox.question(self.dlg, "HydroTorrens", msg, _YES | _NO, _YES)
+            if ans == _YES:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(out_dir))
+        finally:
+            self._set_busy(False)
+            self.dlg.set_processing_state(False)
 
     # -------------------------------------------------------------------
     # FLUJO 6: CAUDAL PICO POR EL MÉTODO RACIONAL
@@ -3610,41 +4327,151 @@ class HydroTorrens:
                             80,
                         )
 
+            # Diagnóstico cuantitativo de discretización / subdivisión de cuenca
+            p10_diag = result.get("p10_24h_mm") or (freq.get("basin_quantiles_24h_mm") or {}).get("10")
+            subdiv_diag = SubdivisionDiagnosticEngine.evaluate(
+                area_km2=float(area_km2),
+                morpho_payload=morph,
+                land_cover_payload=land,
+                cn_summary=land.get("cn_summary"),
+                freq_payload=freq,
+                p10_24h_mm=float(p10_diag) if p10_diag is not None else None,
+            )
+            result["subdivision_diagnostic"] = subdiv_diag
+            if subdiv_diag.get("enabled"):
+                self.dlg.log_message(
+                    f"Diagnóstico de subdivisión ({subdiv_diag['score']}/{subdiv_diag['max_score']}): "
+                    f"{subdiv_diag['verdict_label']} — {subdiv_diag['suggested_subbasins']}.",
+                    82,
+                )
+
+            # Modo Semi-distribuido (Estilo HEC-HMS Ligero — si está activado y delimitado)
+            if inputs.get("enable_semidist") and inputs.get("sd_topology"):
+                idf_for_sd = (
+                    (freq.get("idf_invias") or freq.get("idf_campos_bell"))
+                    if primary_idf == "invias"
+                    else (freq.get("idf_campos_bell") or freq.get("idf_invias"))
+                )
+                if idf_for_sd:
+                    lumped_ref = {}
+                    lumped_ref_label = "HU Agregado"
+                    uh_block = result.get("unit_hydrographs") or {}
+                    if uh_block.get("enabled"):
+                        dsel = uh_block.get("design_selection") or {}
+                        sel_rows = dsel.get("selected_rows") or []
+                        if sel_rows:
+                            lumped_ref_label = str(dsel.get("selected_short_label") or "HU Seleccionado")
+                            for sr in sel_rows:
+                                lumped_ref[str(sr["tr"])] = float(sr.get("q_selected_m3s") or 0.0)
+                        else:
+                            lumped_ref_label = "HU SCS"
+                            for row_u in (uh_block.get("peak_rows") or []):
+                                lumped_ref[str(row_u["tr"])] = float(row_u.get("q_scs_m3s") or row_u.get("q_clark_m3s") or 0.0)
+                    sd_topo_run = inputs["sd_topology"]
+                    # Salvaguarda automática: si Paso 3 cambió (HSG / condición hidrológica) respecto a la
+                    # topología semi-distribuida guardada y el usuario no editó CN manualmente, resincronizar.
+                    if sd_topo_run and (sd_topo_run.get("subbasins") or []) and not sd_topo_run.get("user_edited_cn"):
+                        step3_cn = float(((land.get("cn_summary") or {}).get("cn_amc2")) or 0.0)
+                        if step3_cn > 0.0:
+                            sbs_chk = sd_topo_run["subbasins"]
+                            a_tot_chk = max(1e-6, sum(float(s.get("area_km2") or 0.0) for s in sbs_chk))
+                            cn_sd_avg = sum(float(s.get("area_km2") or 0.0) * float(s.get("cn_amc2") or 0.0) for s in sbs_chk) / a_tot_chk
+                            if abs(cn_sd_avg - step3_cn) > 1.5:
+                                cn_map_chk = {
+                                    str(s.get("code")): float(s["cn"])
+                                    for s in (land.get("stats") or [])
+                                    if s.get("code") and s.get("cn") is not None
+                                }
+                                sd_topo_run, sd_refreshed = SemiDistributedEngine.refresh_topology_from_step3(
+                                    sd_topo_run,
+                                    land_cover_shp=st.basin_path(slug, "land_cover_shp"),
+                                    cn_by_code=cn_map_chk,
+                                    default_cn=step3_cn,
+                                    roughness_shp=st.basin_path(slug, "roughness_shp"),
+                                    log_callback=self.dlg.log_message,
+                                )
+                                if sd_refreshed:
+                                    st.save_results(slug, "semidist_topology", sd_topo_run)
+                                    self.dlg.tab_rational.set_semidist_topology(sd_topo_run)
+                    self.dlg.log_message(
+                        "Ejecutando simulación Semi-distribuida DAG (Muskingum-Cunge / Lag)...", 86
+                    )
+                    sd_res = SemiDistributedEngine.run_simulation(
+                        topology=sd_topo_run,
+                        idf_curve=idf_for_sd,
+                        amc=str(inputs.get("uh_amc", "AMC-II")),
+                        ia_ratio=float(inputs.get("uh_ia_ratio", 0.20)),
+                        uh_method=str(inputs.get("sd_uh_method", "auto")),
+                        prf=int(inputs.get("uh_prf", 484)),
+                        snyder_ct=float(inputs.get("uh_snyder_ct", 1.65)),
+                        snyder_cp=float(inputs.get("uh_snyder_cp", 0.62)),
+                        storm_duration_min=inputs.get("uh_storm_duration_min"),
+                        lumped_peaks_by_tr=lumped_ref,
+                    )
+                    sd_res["lumped_ref_label"] = lumped_ref_label
+                    result["semi_distributed"] = sd_res
+                    sd100 = next((r for r in (sd_res.get("peak_rows") or []) if r["tr"] == 100), None)
+                    if sd100:
+                        d_str = (
+                            f" ({sd100['delta_vs_lumped_pct']:+.1f}% vs. agregado)"
+                            if sd100.get("delta_vs_lumped_pct") is not None
+                            else ""
+                        )
+                        self.dlg.log_message(
+                            f"Semi-distribuido ({sd_res['n_subbasins']} subc.) Tr=100 a: "
+                            f"Qp = {sd100['q_semi_m3s']:.2f} m³/s{d_str}, Vol = {sd100['volume_hm3']:.3f} hm³.",
+                            90,
+                        )
+                    if sd_res.get("floodplain_warning"):
+                        self.dlg.log_message(f"⚠️ Planicie / tránsito: {sd_res['floodplain_warning']}", 92)
+
+            # Guardar resultados y actualizar interfaz ANTES de escribir la capa SHP puntual
+            # (un bloqueo temporal de Windows/Google Drive sobre el .shp nunca debe descartar el cálculo).
+            self.dlg.tab_rational.display_results(result)
+            self.dlg.tab_calibration.set_step6_context(result)
+            st.save_results(slug, "rational_method", result)
+
             # Capa puntual de caudales en el punto de salida de la cuenca
             pour_shp = st.basin_path(slug, "pour_shp")
             work_dir = st.basin_dir(slug, create=True)
             outlet_shp = os.path.join(work_dir, "caudal_racional_salida.shp")
+            written_outlet_shp = outlet_shp
             self._remove_tagged_layers("rational", slug)
+            gc.collect()
 
             if pour_shp and os.path.isfile(pour_shp):
-                RationalMethodEngine.write_outlet_discharge_shapefile(
-                    pour_point_shp_path=pour_shp,
-                    output_shp_path=outlet_shp,
-                    rational_result=result,
-                    basin_name=basin_name,
-                )
-                outlet_layer = QgsVectorLayer(outlet_shp, f"Caudales_Punto_Salida_{slug}", "ogr")
-                if outlet_layer.isValid():
-                    HydrologySymbology.style_rational_outlet(outlet_layer, log_callback=self.dlg.log_message)
-                    project = QgsProject.instance()
-                    project.addMapLayer(outlet_layer, False)
-                    self._tag(outlet_layer, "rational", slug)
-                    basin_group = self._basin_group(slug)
-                    rat_group = (
-                        basin_group.findGroup("💧 Caudal Racional")
-                        or basin_group.addGroup("💧 Caudal Racional")
+                try:
+                    written_outlet_shp = RationalMethodEngine.write_outlet_discharge_shapefile(
+                        pour_point_shp_path=pour_shp,
+                        output_shp_path=outlet_shp,
+                        rational_result=result,
+                        basin_name=basin_name,
                     )
-                    rat_group.addLayer(outlet_layer)
-                    rat_group.setExpanded(True)
+                    outlet_layer = QgsVectorLayer(written_outlet_shp, f"Caudales_Punto_Salida_{slug}", "ogr")
+                    if outlet_layer.isValid():
+                        HydrologySymbology.style_rational_outlet(outlet_layer, log_callback=self.dlg.log_message)
+                        project = QgsProject.instance()
+                        project.addMapLayer(outlet_layer, False)
+                        self._tag(outlet_layer, "rational", slug)
+                        basin_group = self._basin_group(slug)
+                        rat_group = (
+                            basin_group.findGroup("💧 Caudal Racional")
+                            or basin_group.addGroup("💧 Caudal Racional")
+                        )
+                        rat_group.addLayer(outlet_layer)
+                        rat_group.setExpanded(True)
+                except (OSError, RuntimeError, ValueError) as shp_err:
+                    self.dlg.log_message(
+                        f"⚠️ Resultados guardados, pero no se pudo actualizar la capa puntual '{os.path.basename(outlet_shp)}' "
+                        f"(archivo bloqueado por Windows/Google Drive): {shp_err}"
+                    )
 
-            self.dlg.tab_rational.display_results(result)
-            st.save_results(slug, "rational_method", result)
             st.update_basin(
                 slug,
                 rational_done=True,
-                rational_outlet_shp=st.rel(outlet_shp) if os.path.isfile(outlet_shp) else None,
+                rational_outlet_shp=st.rel(written_outlet_shp) if os.path.isfile(written_outlet_shp) else None,
             )
-            self._save_state()
+            self._mark_step_and_notify(slug, 6, "Paso 6 (Caudales de Diseño)")
 
             q10 = (result.get("q_by_tr_primary") or {}).get("10", 0.0)
             q100 = (result.get("q_by_tr_primary") or {}).get("100", 0.0)
@@ -3665,3 +4492,338 @@ class HydroTorrens:
             self._set_busy(False)
             self.dlg.set_processing_state(False)
             self._refresh_ready_flags()
+
+    def on_semidist_topology_edited(self, topology: dict):
+        """Persiste en estudio.json los cambios manuales en subcuencas o tramos."""
+        st = self.state
+        slug = st.active_slug() if st else None
+        if not (st and slug):
+            return
+        try:
+            topo_copy = dict(topology)
+            topo_copy["user_edited_cn"] = True
+            st.save_results(slug, "semidist_topology", topo_copy)
+            self._save_state()
+        except (OSError, TypeError, ValueError) as err:
+            self.dlg.log_message(f"⚠️ No se pudo guardar topología semi-distribuida: {err}")
+
+    def execute_delineate_subbasins(self, cfg: dict):
+        """Particiona la cuenca en subcuencas + tramos (DAG) y carga las capas en QGIS."""
+        st = self.state
+        slug = st.active_slug() if st else None
+        if not (st and slug and st.basin_ready(slug)):
+            return
+
+        work_dir = st.basin_dir(slug, create=True)
+        dem_cuenca = os.path.join(work_dir, "dem_cuenca.tif")
+        if not os.path.isfile(dem_cuenca):
+            QMessageBox.warning(
+                self.dlg,
+                "HydroTorrens",
+                "No se encontró 'dem_cuenca.tif'. Ejecuta el Paso 2 (Delimitación de Cuenca) primero.",
+            )
+            return
+
+        basin = st.basin(slug) or {}
+        land = st.load_results(slug, "land_cover") or {}
+        freq = st.load_results(slug, "hydrology_frequency_idf") or {}
+        cn_s = land.get("cn_summary") or {}
+        cn_by_code = {
+            str(s.get("code")): float(s["cn"])
+            for s in (land.get("stats") or [])
+            if s.get("code") and s.get("cn") is not None
+        }
+        default_cn = float(cn_s.get("cn_amc2") or 72.0)
+
+        outlet_xy = None
+        if basin.get("pour_x") is not None and basin.get("pour_y") is not None:
+            outlet_xy = (float(basin["pour_x"]), float(basin["pour_y"]))
+
+        station_quantiles_by_tr = {}
+        station_p10_map = {}
+        for st_code, info in (freq.get("station_afh") or {}).items():
+            bs = (info or {}).get("best_summary") or {}
+            qmap = bs.get("quantiles") or (info or {}).get("quantiles_mm") or {}
+            clean_q = {str(int(float(k))): float(v) for k, v in qmap.items() if v is not None}
+            if clean_q:
+                station_quantiles_by_tr[str(st_code).strip()] = clean_q
+                if "10" in clean_q:
+                    station_p10_map[str(st_code).strip()] = clean_q["10"]
+        basin_quantiles_by_tr = {
+            str(int(float(k))): float(v)
+            for k, v in (freq.get("basin_quantiles_24h_mm") or {}).items()
+            if v is not None
+        }
+        basin_p10 = basin_quantiles_by_tr.get("10")
+
+        # Priorizar Thiessen depurado post-QC; recolectar rásters de isoyetas si existen (N >= 3)
+        thiessen_gpkg = st.basin_path(slug, "thiessen_final_gpkg") or st.basin_path(slug, "thiessen_gpkg")
+        isohyet_rasters_by_tr = {}
+        for tr_k, iso_info in (freq.get("isohyets_by_tr") or {}).items():
+            rp = (iso_info or {}).get("raster_path")
+            if rp and os.path.isfile(rp):
+                isohyet_rasters_by_tr[str(int(float(tr_k)))] = rp
+        iso_dir_disk = os.path.join(work_dir, "hidrologia", "isoyetas")
+        if os.path.isdir(iso_dir_disk):
+            for tr_val in (2, 5, 10, 25, 50, 100, 200, 500):
+                tr_k = str(tr_val)
+                if tr_k not in isohyet_rasters_by_tr:
+                    cand_tif = os.path.join(iso_dir_disk, f"Tr_{tr_val}", f"isoyetas_P24h_Tr{tr_val}.tif")
+                    if os.path.isfile(cand_tif):
+                        isohyet_rasters_by_tr[tr_k] = cand_tif
+
+        sd_dir = os.path.join(work_dir, "semidistribuido")
+        try:
+            self.dlg.set_processing_state(True)
+            self._set_busy(True)
+            self._remove_tagged_layers("semidist", slug)
+
+            topo = SemiDistributedEngine.delineate_subbasins(
+                dem_basin_tif=dem_cuenca,
+                output_dir=sd_dir,
+                mode=str(cfg.get("mode") or "auto"),
+                target_subbasins=int(cfg.get("target_subbasins") or 4),
+                user_points_xy=cfg.get("user_points_xy"),
+                outlet_xy=outlet_xy,
+                land_cover_shp=st.basin_path(slug, "land_cover_shp"),
+                cn_by_code=cn_by_code,
+                default_cn=default_cn,
+                roughness_shp=st.basin_path(slug, "roughness_shp"),
+                thiessen_gpkg=thiessen_gpkg,
+                station_p10_map=station_p10_map,
+                basin_p10_mm=float(basin_p10) if basin_p10 is not None else None,
+                station_quantiles_by_tr=station_quantiles_by_tr,
+                basin_quantiles_by_tr=basin_quantiles_by_tr,
+                isohyet_rasters_by_tr=isohyet_rasters_by_tr,
+                log_callback=self.dlg.log_message,
+            )
+            for sb in (topo.get("subbasins") or []):
+                self.dlg.log_message(
+                    f"  • {sb['id']} → {sb['outlet_node']}: A={sb['area_km2']:.3f} km² ({sb['area_pct']:.1f}%) | "
+                    f"S={sb.get('mean_slope_pct', 0):.1f}% | Tc={sb['tc_min']:.1f} min | CN={sb['cn_amc2']:.1f} | "
+                    f"HU={sb.get('uh_suggested_label', 'SCS')} | f_P={sb['rain_factor']:.3f} "
+                    f"[{sb.get('rain_source', 'Uniforme')}: {sb.get('stations_summary', '—')}]"
+                )
+            rmeth = str(cfg.get("routing_method") or "muskingum_cunge")
+            for r in (topo.get("reaches") or []):
+                r["method"] = rmeth
+
+            st.save_results(slug, "semidist_topology", topo)
+            st.update_basin(
+                slug,
+                subbasins_shp=st.rel(topo["subbasins_shp"]),
+                reaches_shp=st.rel(topo["reaches_shp"]),
+            )
+            self._save_state()
+            self.dlg.tab_rational.set_semidist_topology(topo)
+
+            project = QgsProject.instance()
+            basin_group = self._basin_group(slug)
+            sd_group = (
+                basin_group.findGroup("🔀 Modo Semi-distribuido (HEC-HMS)")
+                or basin_group.addGroup("🔀 Modo Semi-distribuido (HEC-HMS)")
+            )
+            sub_lyr = QgsVectorLayer(topo["subbasins_shp"], f"Subcuencas_HECHMS_{slug}", "ogr")
+            if sub_lyr.isValid():
+                HydrologySymbology.style_subbasins(sub_lyr, log_callback=self.dlg.log_message)
+                project.addMapLayer(sub_lyr, False)
+                self._tag(sub_lyr, "semidist", slug)
+                sd_group.addLayer(sub_lyr)
+            rch_lyr = QgsVectorLayer(topo["reaches_shp"], f"Tramos_Transito_{slug}", "ogr")
+            if rch_lyr.isValid():
+                HydrologySymbology.style_routing_reaches(rch_lyr, log_callback=self.dlg.log_message)
+                project.addMapLayer(rch_lyr, False)
+                self._tag(rch_lyr, "semidist", slug)
+                sd_group.addLayer(rch_lyr)
+            sd_group.setItemVisibilityChecked(True)
+            sd_group.setExpanded(True)
+            if self.iface and self.iface.mapCanvas():
+                self.iface.mapCanvas().refreshAllLayers()
+
+            self.iface.messageBar().pushSuccess(
+                "HydroTorrens",
+                f"Subcuencas delimitadas: {len(topo['subbasins'])} subcuencas y {len(topo['reaches'])} tramos.",
+            )
+        except Exception as err:
+            error_msg = f"❌ Error delimitando subcuencas: {err}"
+            self.dlg.log_message(error_msg)
+            QMessageBox.warning(self.dlg, "HydroTorrens", error_msg)
+        finally:
+            self._set_busy(False)
+            self.dlg.set_processing_state(False)
+            self._refresh_ready_flags()
+
+    def execute_export_hechms(self):
+        """Exporta archivo .basin compatible con HEC-HMS 4.x junto con shapefiles de subcuencas y tramos."""
+        st = self.state
+        slug = st.active_slug() if st else None
+        if not (st and slug):
+            return
+        topo = self.dlg.tab_rational._sd_topology or st.load_results(slug, "semidist_topology")
+        if not topo:
+            QMessageBox.warning(
+                self.dlg,
+                "HydroTorrens",
+                "Primero delimita las subcuencas en «1. Delimitar Subcuencas».",
+            )
+            return
+
+        basin = st.basin(slug) or {}
+        b_name = (basin.get("name") or slug).replace(" ", "_")
+        work_dir = st.basin_dir(slug, create=True)
+        default_basin = os.path.join(work_dir, "semidistribuido", f"{b_name}.basin")
+        chosen, _ = QFileDialog.getSaveFileName(
+            self.dlg,
+            "Exportar Modelo de Cuenca HEC-HMS (.basin)",
+            default_basin,
+            "HEC-HMS Basin (*.basin)",
+        )
+        if not chosen:
+            return
+
+        try:
+            ia_ratio = float(self.dlg.tab_rational.cbo_uh_ia.currentData() or 0.20)
+            out_basin = SemiDistributedEngine.export_hec_hms_basin(
+                topo, chosen, basin_name=b_name, ia_ratio=ia_ratio
+            )
+            self.dlg.log_message(f"✅ Modelo HEC-HMS exportado: {out_basin}", 100)
+            QMessageBox.information(
+                self.dlg,
+                "HydroTorrens",
+                "Paquete HEC-HMS exportado exitosamente:\n\n"
+                f"• Modelo de cuenca (.basin): {out_basin}\n"
+                f"• Subcuencas SHP: {topo.get('subbasins_shp', '')}\n"
+                f"• Tramos SHP: {topo.get('reaches_shp', '')}",
+            )
+        except Exception as err:
+            QMessageBox.warning(self.dlg, "HydroTorrens", f"No se pudo exportar .basin:\n{err}")
+
+    # =====================================================================
+    # PASO 7 (OPCIONAL): CALIBRACIÓN Y VALIDACIÓN HIDROMÉTRICA
+    # =====================================================================
+    def execute_flow_calibration(self, cfg: dict):
+        """Ejecuta QA/QC, AFH de caudales observados, métricas y calibración acotada."""
+        st = self.state
+        slug = st.active_slug() if st else None
+        if not (st and slug and st.basin_ready(slug)):
+            return
+
+        rat = st.load_results(slug, "rational_method") or {}
+        if not rat.get("primary_rows"):
+            QMessageBox.warning(
+                self.dlg,
+                "HydroTorrens",
+                "Primero ejecuta el Paso 6 (Caudales de Diseño) para comparar frente a caudales observados.",
+            )
+            return
+
+        land = st.load_results(slug, "land_cover") or {}
+        morph = st.load_results(slug, "morphometrics") or {}
+        freq = st.load_results(slug, "hydrology_frequency_idf") or {}
+
+        primary_idf_key = str(rat.get("primary_method_key") or rat.get("primary_idf_key") or "campos_bell")
+        idf_curve = (
+            (freq.get("idf_invias") or freq.get("idf_campos_bell"))
+            if primary_idf_key == "invias"
+            else (freq.get("idf_campos_bell") or freq.get("idf_invias"))
+        )
+        wf_raw = morph.get("width_function")
+        ta_hist = (
+            morph.get("time_area_histogram")
+            or (wf_raw.get("time_area_histogram") if isinstance(wf_raw, dict) else None)
+        )
+
+        try:
+            self.dlg.set_processing_state(True)
+            self._set_busy(True)
+            self.dlg.log_message("=== PASO 7: CALIBRACIÓN Y VALIDACIÓN HIDROMÉTRICA ===", 10)
+            cal_res = FlowCalibrationEngine.run_calibration(
+                station_data=cfg["station_data"],
+                rational_result=rat,
+                target_node=str(cfg.get("target_node") or "Out"),
+                peak_factor_mode=str(cfg.get("peak_factor_mode") or "none"),
+                manual_peak_factor=float(cfg.get("manual_peak_factor", 1.0)),
+                min_months_per_year=int(cfg.get("min_months_per_year", 8)),
+                exclude_low_outliers=bool(cfg.get("exclude_low_outliers", True)),
+                land_cover_payload=land,
+                morpho_payload=morph,
+                freq_payload=freq,
+                idf_curve=idf_curve,
+                time_area_histogram=ta_hist,
+            )
+            st.save_results(slug, "flow_calibration", cal_res)
+            self._mark_step_and_notify(slug, 7, "Paso 7 (Calibración Hidrométrica)")
+            self.dlg.tab_calibration.display_results(cal_res)
+
+            afh = cal_res.get("frequency_analysis") or {}
+            best_c = (cal_res.get("model_comparisons") or [{}])[0]
+            best_m = best_c.get("metrics") or {}
+            q100_obs = (cal_res.get("observed_quantiles_m3s") or {}).get("100", 0.0)
+            self.dlg.log_message(
+                f"✅ Calibración lista ({cal_res['station'].get('station_code')}): "
+                f"n={afh.get('n_years', 0)} a | {afh.get('best_distribution', '—')} | "
+                f"Q100_obs={float(q100_obs):.1f} m³/s | Mejor modelo: {best_c.get('model_label', '—')} "
+                f"(PBIAS={best_m.get('pbias_pct', 0):+.1f}%, KGE={best_m.get('kge', 0):.3f}). "
+                "El capítulo de calibración se anexará automáticamente a reporte_caudales_diseno.html.",
+                100,
+            )
+            self.iface.messageBar().pushSuccess(
+                "HydroTorrens",
+                f"Calibración lista: Q100 obs. = {float(q100_obs):.1f} m³/s "
+                f"(PBIAS = {best_m.get('pbias_pct', 0):+.1f}%). Ya puedes generar tus informes HTML.",
+            )
+        except Exception as err:
+            error_msg = f"❌ Error durante la calibración hidrométrica: {err}"
+            self.dlg.log_message(error_msg)
+            QMessageBox.warning(self.dlg, "HydroTorrens", error_msg)
+        finally:
+            self._set_busy(False)
+            self.dlg.set_processing_state(False)
+            self._refresh_ready_flags()
+
+    def on_apply_calibrated_params(self, params: dict):
+        """Aplica el CN y almacenamiento Clark R / PRF SCS sugeridos al Paso 6 y salta a dicha pestaña."""
+        tr = self.dlg.tab_rational
+        applied = []
+        if params.get("cn_amc2") is not None and hasattr(tr, "spn_uh_cn"):
+            tr.spn_uh_cn.setValue(float(params["cn_amc2"]))
+            applied.append(f"CN(AMC-II) = {float(params['cn_amc2']):.2f}")
+        if params.get("clark_r_min") is not None and hasattr(tr, "spn_uh_r"):
+            r_min = float(params["clark_r_min"])
+            if r_min > tr.spn_uh_r.maximum():
+                tr.spn_uh_r.setMaximum(round(r_min * 1.25, 1))
+            tr.spn_uh_r.setValue(r_min)
+            rho_txt = f" (ρ = {float(params['clark_r_ratio']):.3f})" if params.get("clark_r_ratio") is not None else ""
+            applied.append(f"Clark R = {r_min:.1f} min{rho_txt}")
+        if params.get("scs_prf") is not None and hasattr(tr, "cbo_uh_prf"):
+            prf_val = int(params["scs_prf"])
+            idx_prf = tr.cbo_uh_prf.findData(prf_val)
+            if idx_prf < 0:
+                tr.cbo_uh_prf.addItem(f"Calibrado Paso 7 (PRF = {prf_val})", prf_val)
+                idx_prf = tr.cbo_uh_prf.count() - 1
+            tr.cbo_uh_prf.setCurrentIndex(idx_prf)
+            applied.append(f"SCS PRF = {prf_val}")
+        if applied:
+            self.dlg.tabs.setCurrentWidget(self.dlg.tab_rational)
+            self.dlg.log_message(
+                f"Parámetros calibrados aplicados al Paso 6 ({', '.join(applied)}). "
+                "Pulsa «Calcular Caudales de Diseño» para actualizar hidrogramas y reporte."
+            )
+            QMessageBox.information(
+                self.dlg,
+                "HydroTorrens — Calibración",
+                "Parámetros calibrados cargados en el Paso 6:\n"
+                + "\n".join(f"• {a}" for a in applied)
+                + "\n\nPulsa «Calcular Caudales de Diseño» para recalcular con los parámetros calibrados.",
+            )
+
+    def on_clear_flow_calibration(self):
+        """Elimina la calibración hidrométrica guardada de la cuenca activa."""
+        st = self.state
+        slug = st.active_slug() if st else None
+        if st and slug:
+            st.delete_results(slug, "flow_calibration")
+            st.clear_step_stale(slug, 7)
+            self._save_state()
+            self._refresh_ready_flags()
+            self.dlg.log_message("Calibración hidrométrica (Paso 7) limpiada de la cuenca activa.")

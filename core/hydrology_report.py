@@ -609,6 +609,7 @@ class HydrologyReportBuilder:
         ams_by_station: Optional[dict[str, list[dict]]] = None,
         author: str = "Ing. Edison Osvaldo Olaya Cortés",
         map_figures: Optional[dict] = None,
+        subbasins_summary: Optional[list[dict]] = None,
     ) -> str:
         """Retorna el documento HTML5 completo, validado y autocontenido."""
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -616,15 +617,30 @@ class HydrologyReportBuilder:
         map_stations_html = render_map_plate_html(maps.get("stations_thiessen"))
         map_isohyets_html = render_map_plate_html(maps.get("isohyets"))
         lightbox_html = MAP_LIGHTBOX_HTML if (map_stations_html or map_isohyets_html) else ""
-        stations = (stations_payload or {}).get("stations") or []
+        raw_stations = (stations_payload or {}).get("stations") or []
+        qc_map = (qc_payload or {}).get("summary_by_station") or {}
+        station_afh_map = (freq_payload or {}).get("station_afh") or {}
+        # Filtrar estaciones excluidas manualmente por el usuario (sin serie/no incluidas):
+        # desaparecen de Tabla 1, conteos y Mapa 3A, preservando trazabilidad en nota al pie.
+        user_excl_map: dict[str, str] = {}
+        for item in ((stations_payload or {}).get("user_excluded_stations") or []):
+            if isinstance(item, dict) and item.get("code"):
+                user_excl_map[str(item["code"]).strip()] = str(item.get("name") or "").strip()
+            elif isinstance(item, str) and item.strip():
+                user_excl_map[item.strip()] = ""
+        stations = []
+        for s in raw_stations:
+            s_code = str(s.get("code", "")).strip()
+            if s.get("included", True) or s_code in qc_map or s_code in station_afh_map:
+                stations.append(s)
+            elif s_code:
+                user_excl_map.setdefault(s_code, str(s.get("name") or "").strip())
         st_by_code = {str(s.get("code", "")): s for s in stations}
         basin_info = (stations_payload or {}).get("basin") or {}
         area_km2 = float(basin_info.get("area_km2") or (freq_payload or {}).get("area_km2") or 0.0)
         temporal = (qc_payload or {}).get("temporal_consistency") or {}
         bq = (freq_payload or {}).get("basin_quantiles_24h_mm") or {}
         fra = float((freq_payload or {}).get("fra_applied", 1.0))
-        qc_map = (qc_payload or {}).get("summary_by_station") or {}
-        station_afh_map = (freq_payload or {}).get("station_afh") or {}
         n_inc = sum(1 for s in stations if s.get("included", True))
 
         single_mode = bool(
@@ -718,12 +734,24 @@ class HydrologyReportBuilder:
                 "</tr>"
             )
         w_col_hdr = "Peso areal" if single_mode else "Peso Thiessen"
+        excl_footnote = ""
+        if user_excl_map:
+            excl_items = [
+                f"{code} ({nm})" if nm else code
+                for code, nm in sorted(user_excl_map.items())
+            ]
+            excl_footnote = (
+                "<p class=\"table-note\">Nota de trazabilidad: estación(es) excluida(s) manualmente por el usuario "
+                f"previo al análisis (no incluidas en tablas, pesos de Thiessen ni Mapa 3A): "
+                f"<strong>{escape(', '.join(excl_items))}</strong>.</p>"
+            )
         st_table_html = (
             "<div class=\"table-wrap\"><table><thead><tr>"
             "<th>Código</th><th>Estación</th><th>Categoría</th><th>Estado</th>"
             "<th class=\"num\">Altitud (m)</th><th class=\"num\">Dist. (km)</th>"
             f"<th class=\"num\">{w_col_hdr}</th><th>Región IDF</th><th>Alerta ΔZ</th>"
             "</tr></thead><tbody>" + "".join(st_rows) + "</tbody></table></div>"
+            + excl_footnote
             if st_rows
             else "<p class=\"empty-note\">No se registraron estaciones de influencia en esta sesión.</p>"
         )
@@ -2126,6 +2154,7 @@ th.num, td.num {{
       {invias_trace_html}
       {idf2_html}
       {idf2_fig_inline}
+      {HydrologyReportBuilder._render_subbasins_rain_html(subbasins_summary, freq_payload)}
     </section>
 
     <section id="referencias" class="section-panel">
@@ -2158,6 +2187,55 @@ th.num, td.num {{
 </html>
 """)
 
+    @staticmethod
+    def _render_subbasins_rain_html(
+        subbasins_summary: Optional[list[dict]],
+        freq_payload: Optional[dict],
+    ) -> str:
+        if not subbasins_summary:
+            return ""
+        bq = (freq_payload or {}).get("basin_quantiles_24h_mm") or {}
+        p10 = float(bq.get("10") or 0.0)
+        p100 = float(bq.get("100") or 0.0)
+        srcs = sorted({str(sb.get("rain_source") or "Uniforme") for sb in subbasins_summary})
+        rows = []
+        for sb in subbasins_summary:
+            rf_map = sb.get("rain_factor_by_tr") or {}
+            fp_rep = float(sb.get("rain_factor", 1.0) or 1.0)
+            fp10 = float(rf_map.get("10", fp_rep))
+            fp100 = float(rf_map.get("100", fp_rep))
+            p10_l = f"{p10 * fp10:.1f}" if p10 > 0 else "—"
+            p100_l = f"{p100 * fp100:.1f}" if p100 > 0 else "—"
+            rows.append(
+                "<tr>"
+                f"<td><strong>{escape(str(sb.get('id', '')))}</strong></td>"
+                f'<td class="num">{float(sb.get("area_km2", 0.0)):.4f}</td>'
+                f'<td class="num">{float(sb.get("area_pct", 0.0)):.1f}%</td>'
+                f'<td class="num">{float(sb.get("z_mean_m", 0.0)):.0f}</td>'
+                f"<td>{escape(str(sb.get('stations_summary') or 'Uniforme'))}</td>"
+                f"<td>{escape(str(sb.get('rain_source') or 'Uniforme'))}</td>"
+                f'<td class="num">{fp_rep:.3f}</td>'
+                f'<td class="num">{p10_l}</td>'
+                f'<td class="num">{p100_l}</td>'
+                "</tr>"
+            )
+        return (
+            "<h3>Distribución pluviométrica local por subcuenca (Modo Semi-distribuido)</h3>"
+            '<p class="prose">Siguiendo el esquema de pesos pluviométricos por subcuenca (<em>Gage Weights / Gridded</em> '
+            "de HEC-HMS), no se repite el QA/QC ni el ajuste de frecuencias de cada estación individual; en su lugar, "
+            "se recalculan los pesos locales de los polígonos de Thiessen post-QC (o el promedio zonal sobre las isoyetas "
+            "IDW/RBF cuando existen &ge; 3 estaciones) para cada subcuenca y periodo de retorno "
+            f"(fuente aplicada: <strong>{escape(', '.join(srcs))}</strong>). Los factores locales <i>f</i><sub>P</sub> "
+            "se normalizan por área para conservar exactamente la lámina areal de diseño de la cuenca madre "
+            "(&Sigma; (<i>A</i><sub>i</sub>/<i>A</i><sub>tot</sub>)&middot;<i>f</i><sub>P,i</sub> = 1.000, respetando el FRA OMM-168).</p>"
+            '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+            "<th>Subcuenca</th><th class=\"num\">Área (km²)</th><th class=\"num\">%</th>"
+            "<th class=\"num\"><i>Z</i><sub>med</sub> (m)</th><th>Estaciones (pesos locales)</th>"
+            "<th>Fuente lluvia</th><th class=\"num\">Factor <i>f</i><sub>P</sub></th>"
+            "<th class=\"num\"><i>P</i><sub>24h</sub>(10) (mm)</th><th class=\"num\"><i>P</i><sub>24h</sub>(100) (mm)</th>"
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+        )
+
     @classmethod
     def write_report(
         cls,
@@ -2169,6 +2247,7 @@ th.num, td.num {{
         freq_payload: Optional[dict] = None,
         ams_by_station: Optional[dict[str, list[dict]]] = None,
         map_figures: Optional[dict] = None,
+        subbasins_summary: Optional[list[dict]] = None,
     ) -> str:
         out = Path(output_html_path)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -2179,6 +2258,7 @@ th.num, td.num {{
             freq_payload=freq_payload,
             ams_by_station=ams_by_station,
             map_figures=map_figures,
+            subbasins_summary=subbasins_summary,
         )
         out.write_text(html, encoding="utf-8")
         return out.as_posix()

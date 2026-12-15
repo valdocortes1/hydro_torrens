@@ -39,6 +39,7 @@ from ..core.report_maps import (
     get_saved_map_prefs,
     save_map_prefs,
 )
+from .theme import apply_hydro_theme, fit_dialog_to_screen, wrap_in_scroll_area
 
 
 def format_map_style_button_label(prefs: Optional[dict] = None) -> str:
@@ -326,14 +327,20 @@ class MapStyleDialog(QDialog):
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.setWindowTitle("Estilo de Mapas y Resolución en Informes — HydroTorrens")
-        self.setMinimumWidth(820)
+        apply_hydro_theme(self)
+        fit_dialog_to_screen(self, 860, 560, min_w=640, min_h=420, allow_minmax=True)
 
         prefs = get_saved_map_prefs()
         self._selected_style: str = prefs["style"]
         self._cards: dict[str, _StyleCard] = {}
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(14, 12, 14, 12)
+        outer.setSpacing(10)
+
+        body_w = QWidget(self)
+        root = QVBoxLayout(body_w)
+        root.setContentsMargins(2, 2, 2, 2)
         root.setSpacing(12)
 
         intro = QLabel(
@@ -384,6 +391,9 @@ class MapStyleDialog(QDialog):
         self.chk_include_maps.toggled.connect(self._sync_enabled)
         self._sync_enabled(self.chk_include_maps.isChecked())
         root.addWidget(opts_box)
+        root.addStretch(1)
+
+        outer.addWidget(wrap_in_scroll_area(body_w, self), 1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
@@ -391,7 +401,7 @@ class MapStyleDialog(QDialog):
         )
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
+        outer.addWidget(buttons)
 
         if is_english():
             translate_widget_tree(self, "en")

@@ -170,15 +170,31 @@ def recommend_runoff_methods(
     slope_contrast = (s_v / float(s_ch)) if (s_ch and float(s_ch) > 0) else 2.0
 
     cn_v = float(cn_amc2) if (cn_amc2 is not None and float(cn_amc2) > 0) else None
-    is_urban_fast = bool(cn_v is not None and cn_v >= 72.0)
     is_small_basin = (a <= 5.0)
+    # No confundir pastos rurales en HSG C (CN~73-75) en cuencas medianas/grandes con cuencas urbanas rápidas
+    is_urban_fast = bool(
+        cn_v is not None
+        and ((is_small_basin and cn_v >= 78.0) or (a <= 25.0 and cn_v >= 82.0))
+    )
+    # Extraer fracción de área plana/suave (< 7 %) si está disponible en morfometría (IGAC o subcuenca)
+    pct_flat_lt7 = relief.get("pct_flat_lt7")
+    if pct_flat_lt7 is None:
+        slp_cls = relief.get("slope_classes_pct") or {}
+        if isinstance(slp_cls, dict) and slp_cls:
+            p03 = sum(float(v) for k, v in slp_cls.items() if "0–3" in str(k) or "0-3" in str(k))
+            p37 = sum(float(v) for k, v in slp_cls.items() if "3–7" in str(k) or "3-7" in str(k))
+            if (p03 + p37) > 0.0:
+                pct_flat_lt7 = p03 + p37
+    is_predominantly_flat = bool(pct_flat_lt7 is not None and float(pct_flat_lt7) >= 70.0 and s_v < 8.0)
+
     is_very_elongated = (ff_v < 0.30) or (kc_v > 1.75)
     is_compact = (ff_v >= 0.50) and (kc_v <= 1.35)
     is_steep = (s_v >= 15.0) or (is_small_basin and s_v >= 12.0 and is_urban_fast)
     # Nunca clasificar como llanura/Delmarva una cuenca empinada (S >= 8 %) o una
-    # microcuenca urbana (CN >= 72, S >= 5 %), aunque el contraste ladera/cauce sea alto.
+    # microcuenca urbana (CN >= 78, S >= 5 %), aunque el contraste ladera/cauce sea alto.
     is_flat_or_piedmont = (
         (s_v < 3.5)
+        or (is_predominantly_flat and not is_urban_fast)
         or (hi_v < 0.25 and s_v < 10.0)
         or (slope_contrast >= 5.0 and s_v < 8.0 and not is_urban_fast and not is_small_basin)
     )
@@ -197,7 +213,7 @@ def recommend_runoff_methods(
         )
     elif (is_very_elongated or is_flat_or_piedmont) and not is_urban_fast and s_v < 8.0:
         suggested_prf = 284
-        prf_desc = "cuenca muy alargada, plana o de piedemonte con fuerte laminación (Delmarva)"
+        prf_desc = "cuenca muy alargada, plana o de altillanura/piedemonte con fuerte laminación (Delmarva)"
     else:
         suggested_prf = 484
         prf_desc = "cuenca de relieve y respuesta hidrológica intermedios (estándar NRCS)"
@@ -211,10 +227,12 @@ def recommend_runoff_methods(
 
     if (is_steep and is_compact) or (is_small_basin and is_urban_fast and s_v >= 10.0):
         suggested_r_ratio = 0.38
-    elif s_v < 2.0:
+    elif s_v < 2.0 or (is_predominantly_flat and float(pct_flat_lt7 or 0.0) >= 80.0):
         suggested_r_ratio = 0.62
+    elif is_predominantly_flat:
+        suggested_r_ratio = 0.58
     elif is_flat_or_piedmont or (is_very_elongated and not is_urban_fast and s_v < 8.0):
-        suggested_r_ratio = 0.52
+        suggested_r_ratio = 0.54
     else:
         suggested_r_ratio = 0.45
 

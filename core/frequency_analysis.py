@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Callable, Optional
 import warnings
 
@@ -341,13 +342,76 @@ def fit_ev2_max(x: np.ndarray) -> tuple[object, dict, float]:
     )
 
 
+def _gev_lmoments_estimate(x: np.ndarray) -> tuple[float, float, float]:
+    """
+    Estimación inicial robusta de parámetros GEV (c = -k_Hosking, loc, scale)
+    mediante L-momentos (Hosking, 1990; Hosking & Wallis, 1997).
+    Evita convergencias degeneradas de Nelder-Mead en scipy.stats.genextreme.fit.
+    """
+    lm = compute_l_moments(x)
+    l1 = float(lm["lambda1"]) if lm.get("lambda1") is not None else float(np.mean(x))
+    l2 = float(lm["lambda2"]) if lm.get("lambda2") is not None and lm["lambda2"] > 0 else max(float(np.std(x, ddof=1)) * 0.55, 1e-3)
+    t3 = float(lm["tau3"]) if lm.get("tau3") is not None else 0.17
+    t3 = float(np.clip(t3, -0.45, 0.70))
+
+    # Aproximación de Hosking (1990) para el parámetro de forma k (scipy usa c = k)
+    z_c = (2.0 / (3.0 + t3)) - (math.log(2.0) / math.log(3.0))
+    k = 7.8590 * z_c + 2.9554 * (z_c ** 2)
+    k = float(np.clip(k, -0.45, 0.45))
+
+    if abs(k) < 1e-4:
+        scale = max(l2 / math.log(2.0), 1e-6)
+        loc = l1 - 0.5772156649 * scale
+        return 0.0, float(loc), float(scale)
+
+    g1 = math.gamma(1.0 + k)
+    denom = (1.0 - (2.0 ** (-k))) * g1
+    if abs(denom) < 1e-9:
+        scale = max(l2 / math.log(2.0), 1e-6)
+        loc = l1 - 0.5772156649 * scale
+        return 0.0, float(loc), float(scale)
+    scale = max((l2 * k) / denom, 1e-6)
+    loc = l1 - (scale / k) * (1.0 - g1)
+    return float(k), float(loc), float(scale)
+
+
 def fit_gev_max(x: np.ndarray) -> tuple[object, dict, float]:
+    """Ajusta GEV Máxima con inicialización por L-momentos y verificación MLE."""
+    arr = np.asarray(x, dtype=float)
+    med = float(np.median(arr))
+    c_lm, loc_lm, scale_lm = _gev_lmoments_estimate(arr)
+
+    candidates: list[tuple[float, float, float]] = [(c_lm, loc_lm, scale_lm)]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        c, loc, scale = stats.genextreme.fit(x)
-    c = float(np.clip(c, -0.6, 0.6))
-    scale = max(float(scale), 1e-6)
-    loc = float(loc)
+        try:
+            c1, l1, s1 = stats.genextreme.fit(arr, c_lm, loc=loc_lm, scale=scale_lm)
+            candidates.append((float(np.clip(c1, -0.55, 0.55)), float(l1), max(float(s1), 1e-6)))
+        except (ValueError, RuntimeError):
+            pass
+        try:
+            c2, l2, s2 = stats.genextreme.fit(arr)
+            candidates.append((float(np.clip(c2, -0.55, 0.55)), float(l2), max(float(s2), 1e-6)))
+        except (ValueError, RuntimeError):
+            pass
+
+    best = (c_lm, loc_lm, scale_lm)
+    best_nll = float("inf")
+    for c_i, loc_i, sc_i in candidates:
+        if not (math.isfinite(c_i) and math.isfinite(loc_i) and math.isfinite(sc_i) and sc_i > 1e-6):
+            continue
+        dist_i = stats.genextreme(c=c_i, loc=loc_i, scale=sc_i)
+        q50 = float(dist_i.ppf(0.5))
+        if med > 0.0 and not (0.60 * med <= q50 <= 1.50 * med):
+            continue
+        ll = dist_i.logpdf(arr)
+        if np.all(np.isfinite(ll)):
+            nll = float(-np.sum(ll))
+            if nll < best_nll:
+                best_nll = nll
+                best = (c_i, loc_i, sc_i)
+
+    c, loc, scale = best
     return (
         stats.genextreme(c=c, loc=loc, scale=scale),
         {"shape": c, "loc": loc, "scale": scale},

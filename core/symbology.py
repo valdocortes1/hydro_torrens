@@ -1013,6 +1013,183 @@ class HydrologySymbology:
         return True
 
     @staticmethod
+    def style_manning_roughness(
+        vector_layer: QgsVectorLayer,
+        field_name: str = "MANNING_N",
+        log_callback=None,
+    ) -> bool:
+        """
+        Aplica simbología graduada secuencial (5 clases) al shapefile espacial de
+        Rugosidad Hidráulica 2D (Manning n) y etiqueta con n y origen.
+        """
+        if not vector_layer or not vector_layer.isValid():
+            if log_callback:
+                log_callback("Capa de Rugosidad Hidráulica (Manning n) no válida; se omite estilo.")
+            return False
+
+        from qgis.core import (
+            QgsFillSymbol,
+            QgsGraduatedSymbolRenderer,
+            QgsPalLayerSettings,
+            QgsRendererRange,
+            QgsTextBufferSettings,
+            QgsTextFormat,
+            QgsVectorLayerSimpleLabeling,
+        )
+
+        # Paleta secuencial arena -> verde azulado -> azul pizarra (baja a muy alta fricción)
+        ranges_spec = [
+            (0.000, 0.025, "#f6e8c3", "0.010 – 0.025 (Muy lisa: vías / agua)"),
+            (0.025, 0.045, "#c7eae5", "0.025 – 0.045 (Baja: pastos / cauce)"),
+            (0.045, 0.075, "#5ab4ac", "0.045 – 0.075 (Media: cultivos / mosaico)"),
+            (0.075, 0.110, "#2166ac", "0.075 – 0.110 (Alta: arbustal / urbano)"),
+            (0.110, 0.501, "#08306b", "0.110 – 0.500 (Muy alta: bosque denso / edif.)"),
+        ]
+        ranges = []
+        for lo, hi, col_hex, label in ranges_spec:
+            sym = QgsFillSymbol.createSimple({
+                "color": col_hex,
+                "outline_color": "#475569",
+                "outline_width": "0.16",
+            })
+            sym.setOpacity(0.80)
+            ranges.append(QgsRendererRange(lo, hi, sym, label))
+
+        renderer = QgsGraduatedSymbolRenderer(field_name, ranges)
+        vector_layer.setRenderer(renderer)
+
+        label_settings = QgsPalLayerSettings()
+        label_settings.fieldName = f"'n=' || format_number(\"{field_name}\", 3)"
+        label_settings.isExpression = True
+
+        text_format = QgsTextFormat()
+        text_format.setSize(7.5)
+        text_format.setColor(QColor("#0f172a"))
+
+        buf = QgsTextBufferSettings()
+        buf.setEnabled(True)
+        buf.setSize(0.8)
+        buf.setColor(QColor(255, 255, 255, 220))
+        text_format.setBuffer(buf)
+        label_settings.setFormat(text_format)
+
+        vector_layer.setLabeling(QgsVectorLayerSimpleLabeling(label_settings))
+        vector_layer.setLabelsEnabled(True)
+        vector_layer.triggerRepaint()
+
+        if log_callback:
+            log_callback(f"🎨 Simbología graduada de Rugosidad Hidráulica ({field_name}) aplicada.")
+        return True
+
+    @staticmethod
+    def style_subbasins(vector_layer: QgsVectorLayer, log_callback=None) -> bool:
+        """Aplica simbología categorizada (paleta pastel daltónica) y etiquetas a subcuencas."""
+        if not vector_layer or not vector_layer.isValid():
+            return False
+
+        from qgis.core import (
+            QgsCategorizedSymbolRenderer,
+            QgsFillSymbol,
+            QgsPalLayerSettings,
+            QgsRendererCategory,
+            QgsTextBufferSettings,
+            QgsTextFormat,
+            QgsVectorLayerSimpleLabeling,
+        )
+
+        palette = [
+            "#bae6fd", "#bbf7d0", "#fde68a", "#fecdd3", "#ddd6fe",
+            "#fed7aa", "#a7f3d0", "#c7d2fe", "#fbcfe8", "#e2e8f0",
+        ]
+        cats = []
+        seen = []
+        for feat in vector_layer.getFeatures():
+            val = str(feat["SUB_ID"] or "")
+            if val and val not in seen:
+                seen.append(val)
+
+        for idx, sid in enumerate(seen):
+            sym = QgsFillSymbol.createSimple({
+                "color": palette[idx % len(palette)],
+                "outline_color": "#0e2841",
+                "outline_width": "0.55",
+            })
+            sym.setOpacity(0.55)
+            cats.append(QgsRendererCategory(sid, sym, sid))
+
+        if cats:
+            vector_layer.setRenderer(QgsCategorizedSymbolRenderer("SUB_ID", cats))
+
+        lbl = QgsPalLayerSettings()
+        lbl.fieldName = (
+            "\"SUB_ID\" || '\\nA=' || format_number(\"AREA_KM2\", 2) || ' km² · CN=' || format_number(\"CN_AMC2\", 0)"
+        )
+        lbl.isExpression = True
+        tf = QgsTextFormat()
+        tf.setSize(8.0)
+        tf.setColor(QColor("#0e2841"))
+        buf = QgsTextBufferSettings()
+        buf.setEnabled(True)
+        buf.setSize(0.9)
+        buf.setColor(QColor(255, 255, 255, 230))
+        tf.setBuffer(buf)
+        lbl.setFormat(tf)
+        vector_layer.setLabeling(QgsVectorLayerSimpleLabeling(lbl))
+        vector_layer.setLabelsEnabled(True)
+        vector_layer.triggerRepaint()
+
+        if log_callback:
+            log_callback(f"🎨 Simbología de subcuencas semi-distribuidas ({len(cats)} unidades) aplicada.")
+        return True
+
+    @staticmethod
+    def style_routing_reaches(vector_layer: QgsVectorLayer, log_callback=None) -> bool:
+        """Aplica simbología lineal destacada a los tramos de tránsito (Reaches)."""
+        if not vector_layer or not vector_layer.isValid():
+            return False
+
+        from qgis.core import (
+            QgsLineSymbol,
+            QgsPalLayerSettings,
+            QgsSingleSymbolRenderer,
+            QgsTextBufferSettings,
+            QgsTextFormat,
+            QgsVectorLayerSimpleLabeling,
+        )
+
+        sym = QgsLineSymbol.createSimple({
+            "color": "#0369a1",
+            "width": "1.1",
+            "capstyle": "round",
+        })
+        vector_layer.setRenderer(QgsSingleSymbolRenderer(sym))
+
+        lbl = QgsPalLayerSettings()
+        lbl.fieldName = (
+            "CASE WHEN \"LONG_M\" >= 1000 "
+            "THEN \"TRAMO_ID\" || ' (' || format_number(\"LONG_M\" / 1000.0, 1) || ' km)' "
+            "ELSE \"TRAMO_ID\" || ' (' || format_number(\"LONG_M\", 0) || ' m)' END"
+        )
+        lbl.isExpression = True
+        lbl.placement = Qgis.LabelPlacement.Curved
+        tf = QgsTextFormat()
+        tf.setSize(7.5)
+        tf.setColor(QColor("#0369a1"))
+        buf = QgsTextBufferSettings()
+        buf.setEnabled(True)
+        buf.setSize(1.0)
+        buf.setColor(QColor(255, 255, 255, 240))
+        tf.setBuffer(buf)
+        lbl.setFormat(tf)
+        vector_layer.setLabeling(QgsVectorLayerSimpleLabeling(lbl))
+        vector_layer.setLabelsEnabled(True)
+        vector_layer.triggerRepaint()
+
+        if log_callback:
+            log_callback("🎨 Simbología de tramos de tránsito (Reaches) aplicada.")
+        return True
+
+    @staticmethod
     def style_rational_outlet(vector_layer: QgsVectorLayer, log_callback=None) -> bool:
         """
         Aplica símbolo puntual hidráulico destacado y etiqueta 'Q100 = X.XX m³/s'

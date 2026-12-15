@@ -133,6 +133,41 @@ class StudyState:
             return state
         return cls.adopt_legacy(root)
 
+    @classmethod
+    def find_manifest_upwards(cls, path, max_levels=3):
+        """
+        A partir de la ruta de una capa o carpeta (p. ej.
+        '.../cuencas/aqua7/cuenca_delimitada.shp' o '.../red/dem_filled.tif'),
+        sube hasta `max_levels` directorios padre buscando un estudio válido
+        (`estudio.json` o diseño legado `dem_filled.tif` + `red_drenaje.shp`).
+        """
+        if not path:
+            return None
+        clean = str(path).split("|")[0].strip()
+        if not clean:
+            return None
+        cur = os.path.normpath(clean)
+        if os.path.isfile(cur):
+            cur = os.path.dirname(cur)
+        elif not os.path.isdir(cur):
+            cur = os.path.dirname(cur)
+
+        for _ in range(max(0, int(max_levels)) + 1):
+            if not cur or not os.path.isdir(cur):
+                break
+            if os.path.isfile(os.path.join(cur, MANIFEST_NAME)):
+                return cur
+            if (
+                os.path.isfile(os.path.join(cur, _LEGACY_NETWORK["filled_dem"]))
+                and os.path.isfile(os.path.join(cur, _LEGACY_NETWORK["segments"]))
+            ):
+                return cur
+            parent = os.path.dirname(cur)
+            if not parent or same_path(parent, cur):
+                break
+            cur = parent
+        return None
+
     def save(self):
         os.makedirs(self.root, exist_ok=True)
         tmp = self.manifest_path + ".tmp"
@@ -344,3 +379,168 @@ class StudyState:
             del data[key]
             with open(p, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=1, ensure_ascii=False, default=_json_default)
+
+    # Grafo de dependencias DAG aguas abajo (los Pasos 3, 4 y 5 son paralelos e independientes)
+    DOWNSTREAM_STALE_MAP = {
+        3: (6, 7),
+        4: (6, 7),
+        5: (6, 7),
+        6: (7,),
+        7: (),
+    }
+
+    def mark_step_updated(self, slug, step_num: int, reason: str = "") -> list:
+        """
+        Registra que 'step_num' fue recién recalculado:
+          - Quita 'step_num' de stale_steps.
+          - Marca como desactualizados (ámbar) únicamente los pasos aguas abajo que
+            dependen realmente de 'step_num' en el DAG y que ya estaban completados.
+        """
+        basin = self.basin(slug)
+        if not basin:
+            return []
+        step_i = int(step_num)
+        prog = self.detect_progress(slug)
+        steps_done = prog.get("steps") or {}
+        stale = dict(basin.get("stale_steps") or {})
+        stale.pop(str(step_i), None)
+
+        marked = []
+        for ds in self.DOWNSTREAM_STALE_MAP.get(step_i, ()):
+            if steps_done.get(ds, False):
+                stale[str(ds)] = {
+                    "by_step": step_i,
+                    "reason": str(reason or f"Paso {step_i}"),
+                }
+                marked.append(int(ds))
+        self.update_basin(slug, stale_steps=stale)
+        return marked
+
+    def clear_step_stale(self, slug, step_num: int) -> None:
+        """Limpia la marca de desactualización de un paso específico."""
+        basin = self.basin(slug)
+        if not basin:
+            return
+        stale = dict(basin.get("stale_steps") or {})
+        if str(int(step_num)) in stale:
+            stale.pop(str(int(step_num)), None)
+            self.update_basin(slug, stale_steps=stale)
+
+    def reset_basin_downstream(self, slug) -> None:
+        """
+        Reinicia limpiamente los Pasos 3–7 de una cuenca cuando se vuelve a delimitar
+        el Paso 2 (nueva geometría / punto de cierre), dejando intacto el Paso 1 (Red Hídrica).
+        """
+        self.clear_results(slug, None)
+        self.update_basin(
+            slug,
+            land_cover_done=False,
+            land_cover_shp=None,
+            runoff_c_shp=None,
+            roughness_shp=None,
+            morphometrics_done=False,
+            hydrology_stations_done=False,
+            hydrology_qc_done=False,
+            hydrology_freq_idf_done=False,
+            stations_gpkg=None,
+            thiessen_gpkg=None,
+            stations_final_gpkg=None,
+            thiessen_final_gpkg=None,
+            rational_done=False,
+            rational_outlet_shp=None,
+            semidist_subbasins_shp=None,
+            semidist_reaches_shp=None,
+            stale_steps={},
+        )
+
+    def detect_progress(self, slug=None):
+        """
+        Audita en disco qué pasos (1 a 6) están efectivamente completos para la
+        cuenca indicada (o la cuenca activa) y determina el siguiente paso
+        pendiente para retomar sin repetir trabajo.
+        """
+        target_slug = slug if slug is not None else self.active_slug()
+        step1 = bool(self.network_ready())
+        step2 = bool(step1 and target_slug and self.basin_ready(target_slug))
+
+        step3 = False
+        step4 = False
+        step5 = False
+        step5_partial = False
+        step6 = False
+
+        if step2:
+            res = self._read_results(target_slug)
+            lc = res.get("land_cover") or {}
+            step3 = bool(
+                (lc.get("stats"))
+                or self.basin_path(target_slug, "land_cover_shp")
+            )
+            morph = res.get("morphometrics") or {}
+            step4 = bool(morph.get("basic") or morph.get("time_of_concentration"))
+
+            freq = res.get("hydrology_frequency_idf") or {}
+            st_inf = res.get("stations_influence") or {}
+            step5 = bool(
+                freq.get("idf_campos_bell")
+                or freq.get("idf_invias")
+                or freq.get("basin_quantiles_24h_mm")
+            )
+            step5_partial = (not step5) and bool(
+                st_inf.get("stations") or self.basin_path(target_slug, "stations_gpkg")
+            )
+
+            rat = res.get("rational_method") or {}
+            step6 = bool(rat.get("primary_rows") or (rat.get("unit_hydrographs") or {}).get("enabled"))
+            cal = res.get("flow_calibration") or {}
+            step7 = bool(cal.get("enabled") and cal.get("observed_quantiles_m3s"))
+        else:
+            step7 = False
+
+        steps = {
+            1: step1,
+            2: step2,
+            3: step3,
+            4: step4,
+            5: step5,
+            6: step6,
+            7: step7,
+        }
+        raw_stale = ((self.basin(target_slug) or {}).get("stale_steps") or {}) if step2 else {}
+        stale_steps = {}
+        for k_raw, info in raw_stale.items():
+            if str(k_raw).isdigit():
+                k_int = int(k_raw)
+                if steps.get(k_int, False):
+                    stale_steps[k_int] = dict(info) if isinstance(info, dict) else {"by_step": 0, "reason": ""}
+
+        completed = [k for k in (1, 2, 3, 4, 5, 6) if steps[k]]
+        next_step = 6
+        for k in (1, 2, 3, 4, 5, 6):
+            if not steps[k]:
+                next_step = k
+                break
+
+        if not completed:
+            summary = "Sin pasos completados"
+        elif stale_steps:
+            st_txt = ", ".join(str(k) for k in sorted(stale_steps))
+            summary = f"Recalcular Paso(s) {st_txt}"
+        elif len(completed) == 6:
+            summary = "Flujo completo (Pasos 1–6 + Calibración)" if step7 else "Flujo completo (Pasos 1–6)"
+        else:
+            done_txt = ",".join(str(k) for k in completed)
+            summary = f"Completados: {done_txt} · Retomar en Paso {next_step}"
+
+        return {
+            "slug": target_slug,
+            "steps": steps,
+            "stale_steps": stale_steps,
+            "step5_partial": step5_partial,
+            "step7_done": step7,
+            "completed_steps": completed,
+            "completed_count": len(completed),
+            "next_step": next_step,
+            "next_tab_index": next_step - 1,
+            "summary_label": summary,
+        }

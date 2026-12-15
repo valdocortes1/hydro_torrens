@@ -1997,6 +1997,89 @@ class ReportMapGenerator:
                 if log_callback:
                     log_callback(f"⚠️ No se pudo generar Mapa 2C (Coeficiente C): {err}")
 
+        # --- Mapa 2D: Rugosidad Hidráulica 2D (Manning n / Strickler Ks) ---
+        rough_shp = context.get("roughness_shp")
+        rough_sum = lc_metadata.get("roughness_summary") or {}
+        if not rough_shp and rough_sum.get("shapefile_path"):
+            rough_shp = rough_sum.get("shapefile_path")
+        if rough_shp and os.path.isfile(rough_shp):
+            try:
+                tmp_proj = QgsProject()
+                ws = QgsVectorLayer(watershed_shp, "Divisoria de cuenca", "ogr")
+                rn_lyr = QgsVectorLayer(rough_shp, "Rugosidad 2D (Manning n)", "ogr")
+                if ws.isValid() and rn_lyr.isValid():
+                    crs = ws.crs()
+                    ext = ws.extent()
+                    _style_watershed_print(ws, fill_rgba="255,255,255,0")
+                    HydrologySymbology.style_manning_roughness(rn_lyr, field_name="MANNING_N")
+
+                    layers = []
+                    legend_layers = []
+
+                    net_shp = context.get("drainage_clipped_shp") or context.get("drainage_shp")
+                    if net_shp and os.path.isfile(net_shp):
+                        net = QgsVectorLayer(net_shp, "Red hídrica", "ogr")
+                        if net.isValid():
+                            _style_drainage_subtle(net)
+                            layers.append(net)
+
+                    layers.append(ws)
+                    layers.append(rn_lyr)
+                    legend_layers.append(ws)
+                    legend_layers.append(rn_lyr)
+                    relief_tif = context.get("relief_tif")
+                    if relief_tif and os.path.isfile(relief_tif):
+                        rel = QgsRasterLayer(relief_tif, "Relieve base")
+                        if rel.isValid():
+                            rel.renderer().setOpacity(0.28)
+                            layers.append(rel)
+
+                    extra_rn: list[str] = []
+                    if rough_sum.get("weighted_n") is not None:
+                        extra_rn.append(
+                            f"Manning n̄ = {float(rough_sum['weighted_n']):.3f} s/m^(1/3)"
+                        )
+                        extra_rn.append(
+                            f"Strickler Ks = {float(rough_sum.get('weighted_ks', 0)):.1f} m^(1/3)/s"
+                        )
+                        extra_rn.append(
+                            f"Rango: {float(rough_sum.get('n_min_basin', 0)):.3f} – "
+                            f"{float(rough_sum.get('n_max_basin', 0)):.3f}"
+                        )
+                        cust_c = int(rough_sum.get("customized_count", 0) or 0)
+                        if cust_c > 0:
+                            extra_rn.append(f"Ajustes usuario: {cust_c} clase(s)")
+
+                    plate = cls.render_map_plate(
+                        tmp_proj=tmp_proj,
+                        map_layers=layers,
+                        legend_layers=legend_layers,
+                        extent=ext,
+                        crs=crs,
+                        title="Rugosidad Hidráulica 2D (Manning n)",
+                        subtitle="Distribución espacial para modelación 2D (HEC-RAS / Iber / TELEMAC)",
+                        basin_name=basin_name,
+                        plate_code="Mapa 2D",
+                        style_key=style,
+                        extra_box_title="Síntesis de rugosidad 2D",
+                        extra_box_lines=extra_rn or None,
+                        plates_dir=plates_dir,
+                        plate_filename_stem=f"{slug}_mapa_2D_rugosidad_manning",
+                        export_400dpi=do_400,
+                    )
+                    if plate:
+                        plate["caption"] = (
+                            f"Mapa 2D. Distribución espacial del coeficiente de rugosidad de Manning n (2D) "
+                            f"en la cuenca {basin_name}, derivado de coberturas CLC / WorldCover + OSM "
+                            f"(escala {plate['scale']}, {plate['crs']})."
+                        )
+                        maps_out["roughness"] = plate
+                        if log_callback:
+                            log_callback(f"🗺️ Mapa 2D (Rugosidad Hidráulica 2D) renderizado ({plate['scale']}).")
+            except Exception as err:
+                if log_callback:
+                    log_callback(f"⚠️ No se pudo generar Mapa 2D (Rugosidad Hidráulica): {err}")
+
         return maps_out
 
     @classmethod
@@ -2490,6 +2573,139 @@ class ReportMapGenerator:
         except Exception as err:
             if log_callback:
                 log_callback(f"⚠️ No se pudo generar Mapa 4A (Síntesis de Caudales): {err}")
+
+        # --- Mapa 4B: Discretización Semi-distribuida (Subcuencas y Tramos HEC-HMS) ---
+        sd_res = (rational_result or {}).get("semi_distributed") or {}
+        sd_topo = sd_res.get("topology") or {}
+        sub_shp = context.get("subbasins_shp") or sd_topo.get("subbasins_shp")
+        rch_shp = context.get("reaches_shp") or sd_topo.get("reaches_shp")
+        if sub_shp and os.path.isfile(sub_shp):
+            try:
+                tmp_proj = QgsProject()
+                ws = QgsVectorLayer(watershed_shp, "Divisoria de cuenca", "ogr")
+                sub_lyr = QgsVectorLayer(sub_shp, "Subcuencas Semi-distribuidas", "ogr")
+                if ws.isValid() and sub_lyr.isValid():
+                    crs = ws.crs()
+                    ext = ws.extent()
+                    _style_watershed_print(ws, fill_rgba="255,255,255,0")
+                    HydrologySymbology.style_subbasins(sub_lyr)
+
+                    layers = []
+                    legend_layers = []
+                    pour_shp = context.get("rational_outlet_shp") or context.get("pour_shp")
+                    if pour_shp and os.path.isfile(pour_shp):
+                        pt_out = QgsVectorLayer(pour_shp, "Punto de cierre (Out)", "ogr")
+                        if pt_out.isValid():
+                            _style_pour_point_print(pt_out, label_text="Salida")
+                            layers.append(pt_out)
+                            legend_layers.append(pt_out)
+
+                    if rch_shp and os.path.isfile(rch_shp):
+                        rch_lyr = QgsVectorLayer(rch_shp, "Tramos de tránsito (DAG)", "ogr")
+                        if rch_lyr.isValid():
+                            HydrologySymbology.style_routing_reaches(rch_lyr)
+                            layers.append(rch_lyr)
+                            legend_layers.append(rch_lyr)
+
+                    # Capa en memoria de confluencias internas (J1, J2, ...) para lectura clara del DAG
+                    juncs_internal = [
+                        j for j in (sd_topo.get("junctions") or [])
+                        if not j.get("is_outlet") and len(j.get("xy") or []) >= 2
+                    ]
+                    if juncs_internal:
+                        from qgis.PyQt.QtCore import QMetaType
+                        from qgis.core import QgsFeature, QgsField, QgsGeometry, QgsPointXY
+
+                        j_uri = f"Point?crs={crs.authid()}" if crs.authid() else "Point"
+                        j_lyr = QgsVectorLayer(j_uri, "Confluencias (Nodos J)", "memory")
+                        j_pr = j_lyr.dataProvider()
+                        j_pr.addAttributes([QgsField("NODO_ID", QMetaType.Type.QString)])
+                        j_lyr.updateFields()
+                        j_feats = []
+                        for jc in juncs_internal:
+                            ft = QgsFeature(j_lyr.fields())
+                            ft.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(float(jc["xy"][0]), float(jc["xy"][1]))))
+                            ft.setAttribute("NODO_ID", str(jc.get("id", "J")))
+                            j_feats.append(ft)
+                        j_pr.addFeatures(j_feats)
+                        j_lyr.updateExtents()
+                        if j_lyr.isValid():
+                            j_sym = QgsMarkerSymbol.createSimple({
+                                "name": "circle",
+                                "color": "#f59e0b",
+                                "outline_color": "#0e2841",
+                                "outline_width": "0.65",
+                                "size": "3.0",
+                            })
+                            j_lyr.setRenderer(QgsSingleSymbolRenderer(j_sym))
+                            j_lbl = QgsPalLayerSettings()
+                            j_lbl.fieldName = "NODO_ID"
+                            j_lbl.dist = 1.6
+                            j_tf = QgsTextFormat()
+                            j_tf.setSize(8.0)
+                            j_tf.setColor(QColor("#0e2841"))
+                            j_buf = QgsTextBufferSettings()
+                            j_buf.setEnabled(True)
+                            j_buf.setSize(1.0)
+                            j_buf.setColor(QColor(255, 255, 255, 240))
+                            j_tf.setBuffer(j_buf)
+                            j_lbl.setFormat(j_tf)
+                            j_lyr.setLabeling(QgsVectorLayerSimpleLabeling(j_lbl))
+                            j_lyr.setLabelsEnabled(True)
+                            layers.insert(1 if layers else 0, j_lyr)
+                            legend_layers.insert(1 if legend_layers else 0, j_lyr)
+
+                    layers.extend([ws, sub_lyr])
+                    legend_layers.extend([ws, sub_lyr])
+
+                    relief_tif = context.get("relief_tif")
+                    if relief_tif and os.path.isfile(relief_tif):
+                        rel = QgsRasterLayer(relief_tif, "Relieve base")
+                        if rel.isValid():
+                            rel.renderer().setOpacity(0.35)
+                            layers.append(rel)
+
+                    extra_sd: list[str] = [
+                        f"Subcuencas: {len(sd_topo.get('subbasins') or []) or sub_lyr.featureCount()} unidades",
+                        f"Tramos DAG: {len(sd_topo.get('reaches') or [])} tramos",
+                    ]
+                    ref_lbl_sd = str(sd_res.get("lumped_ref_label") or "Agregado")
+                    sd100 = next((r for r in (sd_res.get("peak_rows") or []) if r.get("tr") == 100), None)
+                    if sd100:
+                        extra_sd.append(f"Q100 Semi-dist. = {float(sd100['q_semi_m3s']):.2f} m³/s")
+                        if sd100.get("q_lumped_m3s") is not None:
+                            extra_sd.append(f"Q100 {ref_lbl_sd} = {float(sd100['q_lumped_m3s']):.2f} m³/s")
+                        if sd100.get("delta_vs_lumped_pct") is not None:
+                            extra_sd.append(f"Diferencia ΔQp = {float(sd100['delta_vs_lumped_pct']):+.1f}%")
+
+                    plate = cls.render_map_plate(
+                        tmp_proj=tmp_proj,
+                        map_layers=layers,
+                        legend_layers=legend_layers,
+                        extent=ext,
+                        crs=crs,
+                        title="Discretización Semi-distribuida (Subcuencas y Tramos)",
+                        subtitle="Partición D8 exacta, parámetros locales y red de tránsito (estilo HEC-HMS)",
+                        basin_name=basin_name,
+                        plate_code="Mapa 4B",
+                        style_key=style,
+                        extra_box_title="Síntesis semi-distribuida",
+                        extra_box_lines=extra_sd,
+                        plates_dir=plates_dir,
+                        plate_filename_stem=f"{slug}_mapa_4B_subcuencas_hechms",
+                        export_400dpi=do_400,
+                    )
+                    if plate:
+                        plate["caption"] = (
+                            f"Mapa 4B. Discretización semi-distribuida de la cuenca {basin_name} en subcuencas "
+                            f"incrementales y tramos de tránsito hidráulico DAG (escala {plate['scale']}, {plate['crs']})."
+                        )
+                        maps_out["semidistributed"] = plate
+                        if log_callback:
+                            log_callback(f"🗺️ Mapa 4B (Subcuencas Semi-distribuidas) renderizado ({plate['scale']}).")
+            except Exception as err:
+                if log_callback:
+                    log_callback(f"⚠️ No se pudo generar Mapa 4B (Subcuencas): {err}")
 
         return maps_out
 

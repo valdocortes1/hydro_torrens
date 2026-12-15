@@ -249,9 +249,15 @@ def _plot_triangular_hydrographs_b64(result: dict) -> Optional[str]:
             ax.plot([0.0, tc, 2.0 * tc], [0.0, qp, 0.0], linewidth=1.8, color=col, label=f"Tr={tr} años (Qp={qp:.2f} m³/s)")
             ax.fill_between([0.0, tc, 2.0 * tc], [0.0, qp, 0.0], alpha=0.06, color=col)
     ax.axvline(tc, color="#64748b", linestyle=":", linewidth=1.1, label=f"Tiempo al pico tp = Tc = {tc:.1f} min")
+    area_km2 = float(result.get("area_km2") or 0.0)
+    title_txt = (
+        "Hidrogramas triangulares del Método Racional (Solo referencia — fuera de dominio A > 2.5 km²)"
+        if area_km2 > 2.5
+        else "Hidrogramas triangulares del Método Racional (base tb = 2·Tc)"
+    )
     ax.set_xlabel("Tiempo t (min)", fontsize=8.3)
     ax.set_ylabel("Caudal Q (m³/s)", fontsize=8.3)
-    ax.set_title("Hidrogramas triangulares del Método Racional (base tb = 2·Tc)", fontsize=9.1)
+    ax.set_title(title_txt, fontsize=8.8 if area_km2 > 2.5 else 9.1)
     ax.set_xlim(0.0, 2.05 * tc)
     ax.set_ylim(bottom=0.0)
     ax.tick_params(labelsize=7.8)
@@ -507,6 +513,162 @@ def _plot_mixed_composite_panel_b64(uh: Optional[dict]) -> Optional[str]:
     return _fig_to_b64(fig)
 
 
+def _plot_semidist_comparison_b64(sd_res: dict, uh_res: Optional[dict] = None) -> Optional[str]:
+    """Gráfico 2 paneles: (1) Q(t) Semi-distribuido vs. Agregado Tr=100 a; (2) Qp(Tr) comparativo."""
+    if not sd_res or not sd_res.get("enabled") or not (sd_res.get("peak_rows") or []):
+        return None
+    sd_hyd = (sd_res.get("hydrographs_by_tr") or {}).get("100")
+    if not sd_hyd:
+        first_k = next(iter((sd_res.get("hydrographs_by_tr") or {}).keys()), None)
+        sd_hyd = (sd_res.get("hydrographs_by_tr") or {}).get(first_k) if first_k else None
+    if not sd_hyd:
+        return None
+
+    fig = Figure(figsize=(8.6, 3.6), dpi=200)
+    ax1 = fig.add_subplot(121)
+    ax2 = fig.add_subplot(122)
+
+    t_h = [t / 60.0 for t in sd_hyd["times_min"]]
+    q_out = sd_hyd["q_outlet_m3s"]
+    max_q = max(max(q_out) if q_out else 0.0, 1e-6)
+    t_cut = max((sd_res.get("storm_duration_min", 180.0) / 60.0) * 1.35, 2.0)
+    pk_i = int(max(range(len(q_out)), key=lambda i: q_out[i])) if q_out else 0
+    for j in range(len(q_out) - 1, pk_i, -1):
+        if q_out[j] >= 0.02 * max_q:
+            t_cut = max(t_cut, t_h[j] * 1.08)
+            break
+
+    ax1.plot(t_h, q_out, "-", color="#0072b2", linewidth=2.1, label=f"Semi-distribuido (Qp={max(q_out):.1f} m³/s)")
+    ax1.fill_between(t_h, q_out, alpha=0.08, color="#0072b2")
+    uh_100 = ((uh_res or {}).get("hydrographs_by_tr") or {}).get("100")
+    dsel = (uh_res or {}).get("design_selection") or {}
+    sel_uh_key = str(dsel.get("selected_method_key") or "scs_uh")
+    sel_uh_lbl = str(sd_res.get("lumped_ref_label") or dsel.get("selected_short_label") or "HU Agregado")
+    if uh_100:
+        hs = uh_100.get(sel_uh_key) or uh_100.get("clark_uh") or uh_100.get("scs_uh")
+        if hs:
+            ax1.plot(
+                [t / 60.0 for t in hs["times_min"]],
+                hs["q_m3s"],
+                "--",
+                color="#d55e00",
+                linewidth=1.7,
+                label=f"Agregado {sel_uh_lbl} (Qp={hs['q_peak_m3s']:.1f} m³/s)",
+            )
+    pal = ("#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#64748b", "#7c3aed")
+    for idx_s, (sid, sq) in enumerate((sd_hyd.get("subbasins_m3s") or {}).items()):
+        ax1.plot(t_h, sq, ":", color=pal[idx_s % len(pal)], linewidth=1.1, label=f"{sid} ({max(sq):.1f})")
+    ax1.set_xlim(0.0, t_cut)
+    ax1.set_ylim(bottom=0.0)
+    ax1.set_xlabel("Tiempo (h)", fontsize=7.8)
+    ax1.set_ylabel("Caudal Q (m³/s)", fontsize=7.8)
+    ax1.set_title("Hidrograma de crecida (Tr = 100 años)", fontsize=8.5)
+    ax1.grid(True, linestyle="--", alpha=0.28)
+    ax1.legend(fontsize=6.2, loc="upper right")
+    ax1.spines["top"].set_visible(False)
+    ax1.spines["right"].set_visible(False)
+
+    p_rows = sd_res.get("peak_rows") or []
+    trs = [str(r["tr"]) for r in p_rows]
+    qs_sd = [float(r["q_semi_m3s"]) for r in p_rows]
+    qs_lp = [float(r["q_lumped_m3s"]) for r in p_rows if r.get("q_lumped_m3s") is not None]
+    x_pos = list(range(len(trs)))
+    if len(qs_lp) == len(trs):
+        ax2.bar([x - 0.19 for x in x_pos], qs_lp, width=0.36, color="#f4a261", edgecolor="#9a3412", linewidth=0.45, label=f"Agregado ({sel_uh_lbl})")
+        ax2.bar([x + 0.19 for x in x_pos], qs_sd, width=0.36, color="#0072b2", edgecolor="#0e2841", linewidth=0.45, label="Semi-distribuido")
+    else:
+        ax2.bar(x_pos, qs_sd, width=0.52, color="#0072b2", edgecolor="#0e2841", linewidth=0.45, label="Semi-distribuido")
+    ax2.set_xticks(x_pos)
+    ax2.set_xticklabels(trs, fontsize=7.0)
+    ax2.set_xlabel("Periodo de retorno Tr (años)", fontsize=7.8)
+    ax2.set_ylabel("Caudal pico Qp (m³/s)", fontsize=7.8)
+    ax2.set_title("Caudales pico Agregado vs. Semi-distribuido", fontsize=8.5)
+    ax2.grid(axis="y", linestyle="--", alpha=0.28)
+    ax2.legend(fontsize=6.8, loc="upper left")
+    ax2.spines["top"].set_visible(False)
+    ax2.spines["right"].set_visible(False)
+    return _fig_to_b64(fig)
+
+
+def _plot_flow_calibration_b64(cal: dict) -> Optional[str]:
+    """Gráfico 2 paneles: (1) Serie AMS observada + Mann-Kendall/Pettitt; (2) Q(Tr) + IC-95% vs. modelos Paso 6."""
+    if not cal or not cal.get("enabled") or not cal.get("observed_quantiles_m3s"):
+        return None
+    ams = cal.get("ams_rows") or []
+    q_obs = cal.get("observed_quantiles_m3s") or {}
+    ci_lo = cal.get("ci_95_low_m3s") or {}
+    ci_hi = cal.get("ci_95_high_m3s") or {}
+    afh = cal.get("frequency_analysis") or {}
+
+    fig = Figure(figsize=(8.8, 3.65), dpi=200)
+    ax1 = fig.add_subplot(121)
+    ax2 = fig.add_subplot(122)
+
+    if ams:
+        yrs = [int(r["year"]) for r in ams]
+        qs = [float(r["q_scaled_m3s"]) for r in ams]
+        ax1.plot(yrs, qs, "-o", color="#0072b2", markersize=3.2, linewidth=1.25, label="AMS Qmax observado")
+        mk = cal.get("mann_kendall") or {}
+        if mk.get("available") and len(yrs) >= 3:
+            ym = sum(yrs) / len(yrs)
+            qm = sum(qs) / len(qs)
+            sl = float(mk["sen_slope_per_yr"])
+            ax1.plot(yrs, [qm + sl * (y - ym) for y in yrs], "--", color="#d55e00", linewidth=1.35, label=f"Sen ({mk['sen_slope_per_decade']:+.1f} m³/s/déc.)")
+        pet = cal.get("pettitt") or {}
+        if pet.get("available") and not pet.get("homogeneous") and pet.get("change_year"):
+            ax1.axvline(pet["change_year"], color="#cc79a7", linestyle=":", linewidth=1.2, label=f"Pettitt ({pet['change_year']})")
+        ax1.set_xlabel("Año", fontsize=7.8)
+        ax1.set_ylabel("Caudal máximo anual (m³/s)", fontsize=7.8)
+        ax1.set_title(f"Serie histórica AMS — Estación {(cal.get('station') or {}).get('station_code', '')}", fontsize=8.4)
+        ax1.grid(True, linestyle="--", alpha=0.28)
+        ax1.legend(fontsize=6.5, loc="upper left")
+    ax1.spines["top"].set_visible(False)
+    ax1.spines["right"].set_visible(False)
+
+    trs = [t for t in (2, 5, 10, 15, 20, 25, 50, 100, 200, 500) if str(t) in q_obs]
+    if trs:
+        obs_y = [float(q_obs[str(t)]) for t in trs]
+        if all(str(t) in ci_lo and str(t) in ci_hi for t in trs):
+            ax2.fill_between(
+                trs,
+                [float(ci_lo[str(t)]) for t in trs],
+                [float(ci_hi[str(t)]) for t in trs],
+                color="#94a3b8",
+                alpha=0.22,
+                label="IC 95 % observado",
+            )
+        emp = afh.get("empirical") or {}
+        if emp.get("return_periods") and emp.get("values_mm"):
+            ax2.scatter(emp["return_periods"], emp["values_mm"], s=13, color="#0e2841", zorder=5, label="Aforos empíricos")
+        ax2.plot(trs, obs_y, "-", color="#0e2841", linewidth=2.0, label=f"Observado ({afh.get('best_distribution', '')})")
+        palette = {"clark_uh": ("#0072b2", "--"), "scs_uh": ("#009e73", "-."), "semidist": ("#d55e00", ":"), "rational": ("#cc79a7", "--")}
+        for c in (cal.get("model_comparisons") or []):
+            mk_k = c["model_key"]
+            if mk_k in palette:
+                col, ls = palette[mk_k]
+                qm = c["quantiles_m3s"]
+                xs = [t for t in trs if str(t) in qm]
+                ys = [float(qm[str(t)]) for t in xs]
+                ax2.plot(xs, ys, ls, color=col, linewidth=1.55, label=f"{c['model_label']} ({c['metrics']['pbias_pct']:+.0f}%)")
+        opt_clk = ((cal.get("optimization") or {}).get("clark_calibrated") or {}).get("quantiles_m3s")
+        if opt_clk:
+            xs_c = [t for t in trs if str(t) in opt_clk]
+            ys_c = [float(opt_clk[str(t)]) for t in xs_c]
+            ax2.plot(xs_c, ys_c, "-", color="#15803d", linewidth=1.75, label="HU Clark Calibrado")
+        ax2.set_xscale("log")
+        ax2.set_xticks([2, 5, 10, 25, 50, 100, 200, 500])
+        ax2.get_xaxis().set_major_formatter(lambda v, _: f"{int(v)}")
+        ax2.set_xlabel("Periodo de retorno Tr (años)", fontsize=7.8)
+        ax2.set_ylabel("Caudal pico Q (m³/s)", fontsize=7.8)
+        ax2.set_title(f"Frecuencia observada vs. modelos Paso 6 (Nodo {cal.get('target_node', 'Out')})", fontsize=8.4)
+        ax2.grid(True, which="both", linestyle="--", alpha=0.25)
+        ax2.legend(fontsize=6.1, loc="upper left")
+    ax2.spines["top"].set_visible(False)
+    ax2.spines["right"].set_visible(False)
+    fig.tight_layout()
+    return _fig_to_b64(fig)
+
+
 class RationalReportBuilder:
     """Genera el informe técnico-científico HTML autocontenido del Método Racional."""
 
@@ -522,7 +684,8 @@ class RationalReportBuilder:
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
         maps = map_figures or {}
         map_synthesis_html = render_map_plate_html(maps.get("design_synthesis"))
-        lightbox_html = MAP_LIGHTBOX_HTML if map_synthesis_html else ""
+        map_sd_html = render_map_plate_html(maps.get("semidistributed"))
+        lightbox_html = MAP_LIGHTBOX_HTML if (map_synthesis_html or map_sd_html) else ""
         p_rows = result.get("primary_rows") or []
         s_rows = result.get("secondary_rows") or []
         s_by_tr = {r["tr"]: r for r in s_rows}
@@ -549,6 +712,597 @@ class RationalReportBuilder:
                 f'<figure class="{c_cls}">'
                 f'<img src="data:image/png;base64,{b64}" alt="{escape(alt)}">'
                 f"<figcaption>{format_math_html(cap)}</figcaption></figure>"
+            )
+
+        subdiv = result.get("subdivision_diagnostic") or {}
+        has_subdiv = bool(subdiv.get("enabled") and (subdiv.get("criteria") or []))
+        sd_res = result.get("semi_distributed") or {}
+        has_sd = bool(sd_res.get("enabled") and (sd_res.get("peak_rows") or []))
+        cal_res = result.get("flow_calibration") or {}
+        has_cal = bool(cal_res.get("enabled") and cal_res.get("observed_quantiles_m3s"))
+        fig_sd = _plot_semidist_comparison_b64(sd_res, uh if has_uh else None) if has_sd else None
+        fig_cal = _plot_flow_calibration_b64(cal_res) if has_cal else None
+
+        subdiv_sec_num = (7 if has_uh else 6)
+        sd_sec_num = subdiv_sec_num + (1 if has_subdiv else 0)
+        cal_sec_num = sd_sec_num + (1 if has_sd else 0)
+        ref_sec_num = cal_sec_num + (1 if has_cal else 0)
+
+        subdiv_toc_item = ""
+        subdiv_section_html = ""
+        if has_subdiv:
+            v_code = str(subdiv.get("verdict_code") or "AGREGADO_ADECUADO")
+            sb_cls = (
+                "badge-err" if v_code == "SUBDIVISION_FUERTE"
+                else ("badge-warn" if v_code == "SUBDIVISION_RECOMENDADA" else "badge-ok")
+            )
+            subdiv_toc_item = f'<li><a href="#subdivision">{subdiv_sec_num}. Diagnóstico de subdivisión</a></li>'
+            s_rows_h = []
+            for c_item in (subdiv.get("criteria") or []):
+                st_c = str(c_item.get("status") or "OK")
+                c_bcls = "badge-err" if st_c == "SUBDIVIDIR" else ("badge-warn" if st_c == "REVISAR" else "badge-ok")
+                s_rows_h.append(
+                    "<tr>"
+                    f"<td><strong>{escape(str(c_item.get('title', '')))}</strong></td>"
+                    f'<td><span class="badge {c_bcls}">{escape(st_c)}</span></td>'
+                    f'<td class="num">{escape(str(c_item.get("metric", "")))}</td>'
+                    f"<td>{escape(str(c_item.get('detail', '')))} <em>({escape(str(c_item.get('reference', '')))})</em></td>"
+                    "</tr>"
+                )
+            man_items = "".join(
+                f"<li>{escape(str(m))}</li>" for m in (subdiv.get("manual_triggers") or [])
+            )
+            subdiv_section_html = (
+                f'<section id="subdivision" class="section-panel">'
+                f"<h2>{subdiv_sec_num}. Diagnóstico cuantitativo de subdivisión de cuenca (¿Modelo agregado o semi-distribuido?)</h2>"
+                f'<p class="prose"><span class="badge {sb_cls}">{escape(str(subdiv.get("verdict_label", "")))}</span> '
+                f'<strong>Puntaje:</strong> {int(subdiv.get("score", 0))}/{int(subdiv.get("max_score", 12))} · '
+                f'<strong>Sugerencia parsimoniosa:</strong> {escape(str(subdiv.get("suggested_subbasins", "")))}.</p>'
+                f'<p class="prose">{format_math_html(str(subdiv.get("summary_text", "")))}</p>'
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                "<th>Criterio hidrológico</th><th>Estado</th><th class=\"num\">Indicador</th><th>Interpretación física y referencia</th>"
+                "</tr></thead><tbody>" + "".join(s_rows_h) + "</tbody></table></div>"
+                '<p class="table-note"><strong>Disparadores adicionales de criterio del especialista (siempre exigen subdividir):</strong></p>'
+                f'<ul class="ref-list">{man_items}</ul>'
+                "</section>"
+            )
+
+        sd_toc_item = ""
+        sd_section_html = ""
+        if has_sd:
+            sd_toc_item = f'<li><a href="#semidistribuido">{sd_sec_num}. Modelo Semi-distribuido (HEC-HMS)</a></li>'
+            topo_sd = sd_res.get("topology") or {}
+            subs_sd = topo_sd.get("subbasins") or []
+            rchs_sd = topo_sd.get("reaches") or []
+            r_diag_100 = sd_res.get("reach_diagnostics_100") or {}
+
+            sd_pk_rows = []
+            for r in (sd_res.get("peak_rows") or []):
+                ql = r.get("q_lumped_m3s")
+                dp = r.get("delta_vs_lumped_pct")
+                sd_pk_rows.append(
+                    "<tr>"
+                    f'<td class="num"><strong>{int(r["tr"])}</strong></td>'
+                    f'<td class="num">{_fmt(ql, "{:.2f}")}</td>'
+                    f'<td class="num"><strong>{float(r["q_semi_m3s"]):.2f}</strong></td>'
+                    f'<td class="num">{f"{float(dp):+.1f}%" if dp is not None else "—"}</td>'
+                    f'<td class="num">{float(r["tp_min"]):.1f}</td>'
+                    f'<td class="num">{float(r["volume_hm3"]):.3f}</td>'
+                    f'<td>{"Bimodal" if r.get("is_bimodal") else "Unimodal"}</td>'
+                    "</tr>"
+                )
+            ref_lbl_sd = str(sd_res.get("lumped_ref_label") or "Agregado")
+            sd_pk_tbl = (
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                f'<th class="num"><i>T</i><sub>r</sub> (años)</th><th class="num"><i>Q</i><sub>agregado</sub> ({escape(ref_lbl_sd)}, m³/s)</th>'
+                '<th class="num"><i>Q</i><sub>semi-dist.</sub> (m³/s)</th><th class="num">&Delta;<i>Q</i><sub>p</sub> (%)</th>'
+                '<th class="num"><i>T</i><sub>p</sub> (min)</th><th class="num">Vol. (hm³)</th><th>Forma</th>'
+                "</tr></thead><tbody>" + "".join(sd_pk_rows) + "</tbody></table></div>"
+            )
+
+            pk_by_tr_sd = {int(r["tr"]): r for r in (sd_res.get("peak_rows") or [])}
+            sub_pk10 = (pk_by_tr_sd.get(10) or {}).get("subbasin_peaks_m3s") or {}
+            sub_pk100 = (pk_by_tr_sd.get(100) or {}).get("subbasin_peaks_m3s") or {}
+            uh_used_map = sd_res.get("uh_used_by_sub") or {}
+
+            sub_rows_h = []
+            for sb in subs_sd:
+                sid_k = str(sb["id"])
+                a_sb = max(1e-6, float(sb["area_km2"]))
+                q10_s = sub_pk10.get(sid_k)
+                q100_s = sub_pk100.get(sid_k)
+                qs100_s = (float(q100_s) / a_sb) if q100_s is not None else None
+                hu_s = str(
+                    uh_used_map.get(sid_k)
+                    or sb.get("uh_suggested_label")
+                    or f"SCS (PRF={sb.get('uh_prf', 484)})"
+                )
+                st_s = str(sb.get("stations_summary") or sb.get("rain_source") or "Uniforme")
+                sub_rows_h.append(
+                    "<tr>"
+                    f"<td><strong>{escape(sid_k)}</strong></td>"
+                    f"<td>{escape(str(sb['outlet_node']))}</td>"
+                    f'<td class="num">{float(sb["area_km2"]):.4f}</td>'
+                    f'<td class="num">{float(sb.get("area_pct", 0.0)):.1f}%</td>'
+                    f'<td class="num">{float(sb.get("mean_slope_pct", 0.0)):.1f}%</td>'
+                    f'<td class="num">{float(sb["tc_min"]):.1f}</td>'
+                    f'<td class="num">{float(sb["cn_amc2"]):.1f}</td>'
+                    f"<td>{escape(hu_s)}</td>"
+                    f"<td>{escape(st_s)}</td>"
+                    f'<td class="num">{float(sb.get("rain_factor", 1.0)):.3f}</td>'
+                    f'<td class="num">{_fmt(q10_s, "{:.2f}")}</td>'
+                    f'<td class="num"><strong>{_fmt(q100_s, "{:.2f}")}</strong></td>'
+                    f'<td class="num">{_fmt(qs100_s, "{:.2f}")}</td>'
+                    "</tr>"
+                )
+            sub_tbl = (
+                "<h3>Ficha hidrológica, HU adaptativo, lluvia local y caudales por subcuenca</h3>"
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                "<th>Subcuenca</th><th>Salida</th><th class=\"num\">Área (km²)</th><th class=\"num\">%</th>"
+                "<th class=\"num\">Pend. <i>S</i> (%)</th><th class=\"num\"><i>T</i><sub>c</sub> (min)</th>"
+                "<th class=\"num\">CN</th><th>HU aplicado</th><th>Estaciones</th>"
+                "<th class=\"num\"><i>f</i><sub>P</sub></th>"
+                "<th class=\"num\"><i>Q</i><sub>p</sub>(10)</th><th class=\"num\"><i>Q</i><sub>p</sub>(100)</th>"
+                "<th class=\"num\"><i>q</i><sub>s</sub>(100)</th>"
+                "</tr></thead><tbody>" + "".join(sub_rows_h) + "</tbody></table></div>"
+            )
+
+            # Análisis hidrológico individual determinista por cada subcuenca
+            sub_narrative_html = ""
+            if subs_sd:
+                nodes_with_inflow = {str(r.get("to_node", "")) for r in rchs_sd}
+                qs100_list = [
+                    (str(sb["id"]), float(sub_pk100[str(sb["id"])]) / max(1e-6, float(sb["area_km2"])))
+                    for sb in subs_sd
+                    if str(sb["id"]) in sub_pk100
+                ]
+                mean_qs100 = (
+                    sum(v for _, v in qs100_list) / len(qs100_list)
+                    if qs100_list
+                    else None
+                )
+                top_area_sb = max(subs_sd, key=lambda s: float(s.get("area_km2", 0.0)))
+                top_qs_pair = max(qs100_list, key=lambda kv: kv[1]) if qs100_list else None
+                slp_all = [float(s.get("mean_slope_pct", 0.0) or 0.0) for s in subs_sd]
+                fp_all = [float(s.get("rain_factor", 1.0) or 1.0) for s in subs_sd]
+                ia_r_sd = float(sd_res.get("ia_ratio", 0.20) or 0.20)
+
+                def _relief_igac_lbl(slp_v: float) -> str:
+                    if slp_v < 3.0:
+                        return "relieve plano (alta laminación superficial)"
+                    if slp_v < 7.0:
+                        return "relieve ligeramente inclinado (laminación moderada a alta)"
+                    if slp_v < 12.0:
+                        return "relieve moderadamente inclinado (respuesta intermedia)"
+                    if slp_v < 25.0:
+                        return "relieve fuertemente inclinado (respuesta rápida)"
+                    return "relieve escarpado / montañoso (respuesta torrencial)"
+
+                sub_cards = []
+                for sb in subs_sd:
+                    sid_k = str(sb["id"])
+                    out_n = str(sb.get("outlet_node", ""))
+                    if out_n == "Out":
+                        role_s = "subcuenca inferior de cierre directo hacia la salida principal (Out)"
+                    elif out_n not in nodes_with_inflow:
+                        role_s = f"subcuenca de cabecera que drena hacia el nodo {out_n}"
+                    else:
+                        role_s = f"subcuenca intermedia aportante al nodo de confluencia {out_n}"
+
+                    a_i = float(sb.get("area_km2", 0.0))
+                    pct_i = float(sb.get("area_pct", 0.0))
+                    lc_i = float(sb.get("lc_km", 0.0))
+                    zmin_i = float(sb.get("z_min_m", 0.0))
+                    zmax_i = float(sb.get("z_max_m", 0.0))
+                    dh_i = float(sb.get("delta_h_m", max(0.0, zmax_i - zmin_i)))
+                    slp_i = float(sb.get("mean_slope_pct", 0.0) or 0.0)
+                    tc_i = float(sb.get("tc_min", 0.0))
+                    cn_i = max(25.0, min(99.0, float(sb.get("cn_amc2", 72.0))))
+                    s_scs_i = (25400.0 / cn_i) - 254.0
+                    ia_i = ia_r_sd * s_scs_i
+                    n_i = float(sb.get("manning_n_surface", 0.05) or 0.05)
+                    fp_i = float(sb.get("rain_factor", 1.0) or 1.0)
+                    rsrc_i = str(sb.get("rain_source") or "Uniforme")
+                    st_i = str(sb.get("stations_summary") or "Uniforme")
+                    hu_i = str(
+                        uh_used_map.get(sid_k)
+                        or sb.get("uh_suggested_label")
+                        or f"SCS (PRF={sb.get('uh_prf', 484)})"
+                    )
+                    q10_i = sub_pk10.get(sid_k)
+                    q100_i = sub_pk100.get(sid_k)
+                    qs100_i = (float(q100_i) / max(1e-6, a_i)) if q100_i is not None else None
+
+                    if qs100_i is not None and mean_qs100 and mean_qs100 > 1e-6:
+                        rel_pct = ((qs100_i - mean_qs100) / mean_qs100) * 100.0
+                        if rel_pct > 10.0:
+                            qs_note = f" ({rel_pct:+.0f}% sobre el rendimiento medio de la cuenca: unidad crítica de aporte específico)"
+                        elif rel_pct < -10.0:
+                            qs_note = f" ({rel_pct:+.0f}% por debajo del rendimiento medio: aporte más atenuado)"
+                        else:
+                            qs_note = " (en línea con el rendimiento específico medio de la cuenca)"
+                    else:
+                        qs_note = ""
+
+                    q_phrase = (
+                        f"Genera caudales pico locales de <i>Q</i><sub>p</sub>(10) = <strong>{float(q10_i):.2f} m³/s</strong> y "
+                        f"<i>Q</i><sub>p</sub>(100) = <strong>{float(q100_i):.2f} m³/s</strong> "
+                        f"(caudal específico <i>q</i><sub>s</sub>(100) = <strong>{qs100_i:.2f} m³/s/km²</strong>){qs_note}."
+                        if (q10_i is not None and q100_i is not None and qs100_i is not None)
+                        else ""
+                    )
+                    sub_cards.append(
+                        f"<li><strong>{escape(sid_k)} ({a_i:.2f} km² · {pct_i:.1f}% del área total):</strong> "
+                        f"Actúa como {escape(role_s)}, con longitud hidráulica D8 de {lc_i:.2f} km, "
+                        f"rango altitudinal {zmin_i:.0f}–{zmax_i:.0f} m s. n. m. (&Delta;<i>H</i> = {dh_i:.0f} m), "
+                        f"pendiente media de <strong>{slp_i:.1f}%</strong> ({_relief_igac_lbl(slp_i)}) y tiempo de "
+                        f"concentración local <i>T</i><sub>c</sub> = {tc_i:.1f} min ({tc_i / 60.0:.2f} h). "
+                        f"Presenta CN = {cn_i:.1f} (AMC-II; retención potencial <i>S</i> = {s_scs_i:.1f} mm, "
+                        f"<i>I</i><sub>a</sub> = {ia_i:.1f} mm), rugosidad superficial Manning <i>n</i> = {n_i:.3f}, "
+                        f"transformación asignada <strong>{escape(hu_i)}</strong> y factor pluviométrico "
+                        f"<i>f</i><sub>P</sub> = {fp_i:.3f} ({escape(rsrc_i)}: {escape(st_i)}). {q_phrase}</li>"
+                    )
+
+                lead_parts = [
+                    f"La unidad de mayor aporte espacial es <strong>{escape(str(top_area_sb['id']))}</strong> "
+                    f"({float(top_area_sb['area_km2']):.2f} km², {float(top_area_sb.get('area_pct', 0.0)):.1f}% de la cuenca)"
+                ]
+                if top_qs_pair:
+                    lead_parts.append(
+                        f"mientras que la mayor tasa específica de escorrentía para <i>T</i><sub>r</sub> = 100 años "
+                        f"se concentra en <strong>{escape(top_qs_pair[0])}</strong> ({top_qs_pair[1]:.2f} m³/s/km²)"
+                    )
+                lead_txt = (
+                    ", ".join(lead_parts)
+                    + f". Entre subcuencas la pendiente media varía entre {min(slp_all):.1f}% y {max(slp_all):.1f}% "
+                    + f"y el factor espacial de lluvia oscila entre {min(fp_all):.3f} y {max(fp_all):.3f}."
+                )
+                sub_narrative_html = (
+                    "<h3>Análisis hidrológico individual por subcuenca</h3>"
+                    f'<p class="prose">{lead_txt}</p>'
+                    '<ul class="ref-list">' + "".join(sub_cards) + "</ul>"
+                )
+
+            # Tabla de caudales pico en cada confluencia / nodo interno (Junctions)
+            juncs_sd = topo_sd.get("junctions") or []
+            j_trs = [t for t in (2, 10, 25, 50, 100) if t in pk_by_tr_sd]
+            j_rows_h = []
+            for jn in juncs_sd:
+                jid = str(jn["id"])
+                j_tds = "".join(
+                    f'<td class="num">{_fmt(((pk_by_tr_sd[t].get("junction_peaks_m3s") or {}).get(jid)), "{:.2f}")}</td>'
+                    for t in j_trs
+                )
+                j_role = "Cierre principal (Out)" if jn.get("is_outlet") else "Confluencia / Control interno"
+                j_rows_h.append(
+                    f'<tr{" class=\"row-highlight\"" if jn.get("is_outlet") else ""}>'
+                    f"<td><strong>{escape(jid)}</strong></td>"
+                    f"<td>{j_role}</td>"
+                    f"<td>{escape(str(jn.get('downstream_reach') or '—'))}</td>"
+                    f"{j_tds}</tr>"
+                )
+            junc_tbl = (
+                "<h3>Caudales pico transitados por confluencia / nodo de control (m³/s)</h3>"
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                "<th>Nodo</th><th>Rol topológico</th><th>Tramo saliente</th>"
+                + "".join(f'<th class="num"><i>T</i><sub>r</sub>={t}</th>' for t in j_trs)
+                + "</tr></thead><tbody>" + "".join(j_rows_h) + "</tbody></table></div>"
+                if (j_rows_h and j_trs)
+                else ""
+            )
+
+            rch_rows_h = "".join(
+                "<tr>"
+                f"<td><strong>{escape(str(r['id']))}</strong></td>"
+                f"<td>{escape(str(r['from_node']))} &rarr; {escape(str(r['to_node']))}</td>"
+                f'<td class="num">{float(r["length_m"]):.1f}</td>'
+                f'<td class="num">{float(r["slope_m_m"]):.5f}</td>'
+                f'<td class="num">{float(r.get("manning_n", 0.035)):.3f}</td>'
+                f'<td class="num">{float(r.get("bottom_width_m", 4.0)):.2f}</td>'
+                f"<td>{escape(str(r.get('method', 'muskingum_cunge')))}</td>"
+                f'<td class="num">{_fmt((r_diag_100.get(r["id"]) or {}).get("travel_time_min"), "{:.1f}")}</td>'
+                "</tr>"
+                for r in rchs_sd
+            )
+            fp_warn_txt = str(sd_res.get("floodplain_warning") or "").strip()
+            fp_warn_html = (
+                f'<div class="callout callout-warn"><strong>Alerta hidráulica de planicie de inundación:</strong> '
+                f'{escape(fp_warn_txt)}</div>'
+                if fp_warn_txt
+                else ""
+            )
+            rch_tbl = (
+                "<h3>Tramos de tránsito hidráulico (DAG)</h3>"
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                "<th>Tramo</th><th>Conexión</th><th class=\"num\"><i>L</i> (m)</th><th class=\"num\"><i>S</i> (m/m)</th>"
+                "<th class=\"num\">Manning <i>n</i></th><th class=\"num\">Ancho <i>b</i> (m)</th>"
+                "<th>Método</th><th class=\"num\"><i>t</i><sub>tránsito</sub> (min)</th>"
+                "</tr></thead><tbody>" + rch_rows_h + "</tbody></table></div>"
+                + fp_warn_html
+                if rchs_sd
+                else ""
+            )
+
+            uh_m_code = str(sd_res.get("uh_method", "auto")).lower()
+            uh_m_desc = (
+                "HU Adaptativo por subcuenca (ajustando automáticamente el método y el Factor de Tasa Pico PRF según "
+                "pendiente media, forma y CN local de cada unidad)"
+                if uh_m_code == "auto"
+                else f"HU {uh_m_code.upper()} uniforme"
+            )
+            rain_srcs_sd = sorted({str(sb.get("rain_source") or "Uniforme") for sb in subs_sd}) or ["Uniforme"]
+            sd100_row = pk_by_tr_sd.get(100) or {}
+            delta_100_txt = ""
+            if sd100_row.get("delta_vs_lumped_pct") is not None:
+                dp100_v = float(sd100_row["delta_vs_lumped_pct"])
+                efecto = "incremento por sincronización o contraste espacial de CN/lluvia" if dp100_v > 0 else "atenuación por tránsito en cauces y desfase de hidrogramas"
+                delta_100_txt = (
+                    f" Para <i>T</i><sub>r</sub> = 100 años, el cierre semi-distribuido arroja "
+                    f"<strong>{float(sd100_row['q_semi_m3s']):.2f} m³/s</strong> "
+                    f"(<strong>{dp100_v:+.1f} %</strong> frente al modelo agregado {escape(ref_lbl_sd)}: {efecto})."
+                )
+
+            sd_section_html = (
+                f'<section id="semidistribuido" class="section-panel">'
+                f"<h2>{sd_sec_num}. Modelación Semi-distribuida (Estilo HEC-HMS) y Comparativa vs. Modelo Agregado</h2>"
+                f'<p class="prose">La cuenca se discretizó mediante partición D8 exacta en <strong>{int(sd_res.get("n_subbasins", 0))} subcuencas</strong> '
+                f'conectadas por <strong>{int(sd_res.get("n_reaches", 0))} tramos de tránsito</strong> '
+                f'(paso de tiempo &Delta;<i>t</i> = {float(sd_res.get("dt_min", 5.0)):.1f} min, transformación lluvia–escorrentía: '
+                f'{escape(uh_m_desc)}, condición {escape(str(sd_res.get("amc", "AMC-II")))}, espacialización de precipitación: '
+                f'<strong>{escape(", ".join(rain_srcs_sd))}</strong> con conservación exacta de masa areal). '
+                "El tránsito en cauces se ejecuta por Muskingum-Cunge (onda difusiva, Ponce, 1989; USACE HEC-HMS TRM, 2000) "
+                f"o traslación Lag con conservación estricta de volumen.{delta_100_txt}</p>"
+                + (
+                    '<div class="analysis-box"><strong>Alcance físico en macrocuencas / tormentas &gt; 24 h:</strong> '
+                    f'Con un área de {float(result.get("area_km2", 0.0)):.1f} km² y duración de tormenta '
+                    f'{float(sd_res.get("storm_duration_min", 0.0)) / 60.0:.1f} h, la extrapolación de curvas IDF de 24 h '
+                    "puede sobreestimar la precipitación areal multidiaria, y en cuencas grandes de llanura suele predominar "
+                    "el flujo base y la saturación acumulada de varios días. Para diseño definitivo se recomienda calibrar "
+                    "CN, almacenamiento <i>R</i> y flujo base frente a estaciones limnimétricas o emplear modelación continua "
+                    "(HEC-HMS SMA / HBV / GR4J).</div>"
+                    if (float(result.get("area_km2", 0.0)) > 250.0 or float(sd_res.get("storm_duration_min", 0.0)) > 1440.0)
+                    else ""
+                )
+                + map_sd_html
+                + _img(
+                    fig_sd,
+                    "Comparativa hidrograma agregado vs semi-distribuido",
+                    "Figura comparativa: Hidrogramas de crecida Agregado vs. Semi-distribuido (Tr = 100 años) y comparación de caudales pico Qp(Tr).",
+                    wide=True,
+                )
+                + sd_pk_tbl
+                + sub_tbl
+                + sub_narrative_html
+                + rch_tbl
+                + junc_tbl
+                + "</section>"
+            )
+
+        cal_toc_item = ""
+        cal_section_html = ""
+        cal_extra_refs_html = ""
+        if has_cal:
+            cal_toc_item = f'<li><a href="#calibracion">{cal_sec_num}. Calibración hidrométrica (aforos)</a></li>'
+            c_st = cal_res.get("station") or {}
+            c_afh = cal_res.get("frequency_analysis") or {}
+            c_mk = cal_res.get("mann_kendall") or {}
+            c_pet = cal_res.get("pettitt") or {}
+            c_mgbt = cal_res.get("mgbt") or {}
+            c_comps = cal_res.get("model_comparisons") or []
+            c_opt = cal_res.get("optimization") or {}
+            c_syn = cal_res.get("synthesis") or {}
+            c_qobs = cal_res.get("observed_quantiles_m3s") or {}
+            c_lo = cal_res.get("ci_95_low_m3s") or {}
+            c_hi = cal_res.get("ci_95_high_m3s") or {}
+            c_best = c_comps[0] if c_comps else None
+
+            q100_obs_s = _fmt(c_qobs.get("100"), "{:.1f}")
+            ci100_s = (
+                f"[{_fmt(c_lo.get('100'), '{:.0f}')}–{_fmt(c_hi.get('100'), '{:.0f}')}]"
+                if (c_lo.get("100") is not None and c_hi.get("100") is not None)
+                else ""
+            )
+            best_m_kpi = (
+                f"{escape(str(c_best['model_label']))} (PBIAS {c_best['metrics']['pbias_pct']:+.1f} %, KGE {c_best['metrics']['kge']:.2f})"
+                if c_best
+                else "—"
+            )
+            cal_kpis = (
+                '<div class="kpi-grid">'
+                f'<div class="kpi-item"><p class="kpi-label">Estación y nodo calibrado</p>'
+                f'<p class="kpi-value">{escape(str(c_st.get("station_code", "—")))} · {escape(str(cal_res.get("target_node", "Out")))}</p></div>'
+                f'<div class="kpi-item"><p class="kpi-label">Serie AMS y distribución ganadora</p>'
+                f'<p class="kpi-value"><i>n</i> = {int(c_afh.get("n_years", 0))} a · {escape(str(c_afh.get("best_distribution", "—")))}</p></div>'
+                f'<div class="kpi-item"><p class="kpi-label"><i>Q</i><sub>100</sub> observado (IC 95 %)</p>'
+                f'<p class="kpi-value">{q100_obs_s} m³/s {ci100_s}</p></div>'
+                f'<div class="kpi-item"><p class="kpi-label">Mejor ajuste Paso 6</p>'
+                f'<p class="kpi-value">{best_m_kpi}</p></div>'
+                "</div>"
+            )
+
+            # Tabla A: Ficha QA/QC y estacionariedad de la estación
+            drop_inc = len(cal_res.get("dropped_incomplete") or [])
+            drop_out = len(cal_res.get("dropped_low_outliers") or [])
+            lm_c = c_afh.get("l_moments") or {}
+            cal_qa_tbl = (
+                "<h3>Control de calidad, temporalidad y pruebas de estacionariedad de la serie observada</h3>"
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                "<th>Parámetro / Prueba</th><th>Resultado</th><th>Interpretación metodológica</th>"
+                "</tr></thead><tbody>"
+                f"<tr><td><strong>Estación y archivo fuente</strong></td><td>{escape(str(c_st.get('station_code', '')))} — {escape(str(c_st.get('station_name', '')))}</td><td>Archivo: {escape(str(c_st.get('source_file', '—')))} ({int(c_st.get('n_raw_records', 0))} registros crudos, {escape(str(c_st.get('start_date', '—')))} a {escape(str(c_st.get('end_date', '—')))})</td></tr>"
+                f"<tr><td><strong>Temporalidad detectada</strong></td><td>{escape(str(c_st.get('temporality_label', '—')))}</td><td>{escape(str(c_st.get('temporality_reason', '—')))} · Factor pico aplicado: {escape(str(cal_res.get('peak_factor_label', 'K = 1.00')))}</td></tr>"
+                f"<tr><td><strong>Depuración AMS y MGBT (Bulletin 17C)</strong></td><td>{int(c_afh.get('n_years', 0))} años válidos</td><td>Descartados: {drop_inc} año(s) incompleto(s) y {drop_out} atípico(s) bajo(s) MGBT (umbral inf. {_fmt(c_mgbt.get('low_threshold'), '{:.1f}')} m³/s)</td></tr>"
+                f"<tr><td><strong>Tendencia Mann-Kendall / Theil-Sen</strong></td><td><i>Z</i> = {_fmt(c_mk.get('z_stat'), '{:.3f}')}, <i>p</i> = {_fmt(c_mk.get('p_value'), '{:.4f}')}</td><td>{escape(str(c_mk.get('trend_label', '—')))} (pendiente de Sen = {_fmt(c_mk.get('sen_slope_per_decade'), '{:+.2f}')} m³/s por década)</td></tr>"
+                f"<tr><td><strong>Homogeneidad Pettitt (1979)</strong></td><td><i>p</i> = {_fmt(c_pet.get('p_value'), '{:.4f}')}</td><td>{escape(str(c_pet.get('status', '—')))}</td></tr>"
+                f"<tr><td><strong>L-Momentos muestrales (Hosking, 1990)</strong></td><td>&lambda;<sub>1</sub> = {_fmt(lm_c.get('lambda1'), '{:.1f}')}, &tau;<sub>2</sub> = {_fmt(lm_c.get('tau2'), '{:.3f}')}</td><td>L-Asimetría &tau;<sub>3</sub> = {_fmt(lm_c.get('tau3'), '{:.3f}')}, L-Curtosis &tau;<sub>4</sub> = {_fmt(lm_c.get('tau4'), '{:.3f}')}</td></tr>"
+                "</tbody></table></div>"
+            )
+
+            # Tabla B: Ranking de las 11 distribuciones de caudal
+            dist_rows_c = []
+            for rank_i, dr in enumerate((c_afh.get("all_distributions") or []), 1):
+                dq = dr.get("quantiles") or {}
+                dist_rows_c.append(
+                    f'<tr{" class=\"row-highlight\"" if rank_i == 1 else ""}>'
+                    f'<td class="num">{rank_i}</td>'
+                    f"<td><strong>{escape(str(dr.get('distribution', '')))}</strong></td>"
+                    f'<td class="num">{_fmt(dr.get("AD_right", dr.get("AD_stat")), "{:.4f}")}</td>'
+                    f'<td class="num">{_fmt(dr.get("AD_stat"), "{:.4f}")}</td>'
+                    f'<td class="num">{_fmt(dr.get("KS_stat"), "{:.4f}")}</td>'
+                    f'<td class="num">{_fmt(dr.get("KS_pvalue"), "{:.3f}")}</td>'
+                    f'<td class="num">{_fmt(dr.get("AIC"), "{:.1f}")}</td>'
+                    f'<td class="num">{_fmt(dq.get("10"), "{:.1f}")}</td>'
+                    f'<td class="num">{_fmt(dq.get("50"), "{:.1f}")}</td>'
+                    f'<td class="num"><strong>{_fmt(dq.get("100"), "{:.1f}")}</strong></td>'
+                    "</tr>"
+                )
+            cal_dist_tbl = (
+                "<h3>Análisis de frecuencias hidrométricas — Ranking de 11 distribuciones de extremos</h3>"
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                '<th class="num">#</th><th>Distribución evaluada</th><th class="num"><i>A</i><sub>R</sub>² (sup.)</th>'
+                '<th class="num">AD</th><th class="num">KS</th><th class="num"><i>p</i>-KS</th><th class="num">AIC</th>'
+                '<th class="num"><i>Q</i><sub>10</sub> (m³/s)</th><th class="num"><i>Q</i><sub>50</sub> (m³/s)</th>'
+                '<th class="num"><i>Q</i><sub>100</sub> (m³/s)</th>'
+                "</tr></thead><tbody>" + "".join(dist_rows_c) + "</tbody></table></div>"
+            )
+
+            # Tabla C: Métricas estadísticas de validación (Moriasi / Gupta)
+            met_rows_c = []
+            for idx_m, cm in enumerate(c_comps):
+                mm = cm["metrics"]
+                qm = cm.get("quantiles_m3s") or {}
+                r_cls = "badge-ok" if mm["rating"] in ("Muy Bueno", "Bueno") else ("badge-warn" if mm["rating"] == "Satisfactorio" else "badge-err")
+                ci_cov_txt = (
+                    f"{mm['ci95_in_count']}/{mm['ci95_total']} ({mm['ci95_coverage_pct']:.0f}%)"
+                    if mm.get("ci95_coverage_pct") is not None
+                    else "—"
+                )
+                met_rows_c.append(
+                    f'<tr{" class=\"row-highlight\"" if idx_m == 0 else ""}>'
+                    f"<td><strong>{escape(str(cm['model_label']))}</strong></td>"
+                    f'<td class="num">{_fmt(qm.get("10"), "{:.1f}")}</td>'
+                    f'<td class="num">{_fmt(qm.get("100"), "{:.1f}")}</td>'
+                    f'<td class="num">{mm["pbias_pct"]:+.1f}%</td>'
+                    f'<td class="num">{mm["kge"]:.3f}</td>'
+                    f'<td class="num">{mm["nse"]:.3f}</td>'
+                    f'<td class="num">{mm["rmse_m3s"]:.1f}</td>'
+                    f'<td class="num">{mm["nrmse_pct"]:.1f}%</td>'
+                    f'<td class="num">{ci_cov_txt}</td>'
+                    f'<td><span class="badge {r_cls}">{escape(str(mm["rating"]))}</span></td>'
+                    "</tr>"
+                )
+            cal_met_tbl = (
+                "<h3>Desempeño cuantitativo de los modelos del Paso 6 frente a los caudales observados</h3>"
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                '<th>Modelo lluvia–escorrentía</th><th class="num"><i>Q</i><sub>10</sub></th><th class="num"><i>Q</i><sub>100</sub></th>'
+                '<th class="num">PBIAS</th><th class="num">KGE</th><th class="num">NSE</th>'
+                '<th class="num">RMSE</th><th class="num">NRMSE</th><th class="num">En IC 95 %</th><th>Calificación</th>'
+                "</tr></thead><tbody>" + "".join(met_rows_c) + "</tbody></table></div>"
+            )
+
+            # Tabla D: Comparativa directa por Tr
+            q_clk_c = next((c["quantiles_m3s"] for c in c_comps if c["model_key"] == "clark_uh"), {})
+            q_sd_c = next((c["quantiles_m3s"] for c in c_comps if c["model_key"] == "semidist"), {})
+            q_cal_c = ((c_opt.get("clark_calibrated") or {}).get("quantiles_m3s")) or {}
+            q_tr_rows = []
+            for tr_i in (2, 5, 10, 25, 50, 100, 200, 500):
+                k = str(tr_i)
+                if k not in c_qobs:
+                    continue
+                q_tr_rows.append(
+                    f'<tr{" class=\"row-highlight\"" if tr_i == 100 else ""}>'
+                    f'<td class="num"><strong>{tr_i}</strong></td>'
+                    f'<td class="num"><strong>{_fmt(c_qobs.get(k), "{:.1f}")}</strong></td>'
+                    f'<td class="num">{_fmt(c_lo.get(k), "{:.1f}")}–{_fmt(c_hi.get(k), "{:.1f}")}</td>'
+                    f'<td class="num">{_fmt(q_clk_c.get(k), "{:.1f}")}</td>'
+                    f'<td class="num">{_fmt(q_sd_c.get(k), "{:.1f}")}</td>'
+                    f'<td class="num">{_fmt(q_cal_c.get(k), "{:.1f}")}</td>'
+                    "</tr>"
+                )
+            cal_q_tbl = (
+                "<h3>Comparativa de cuantiles de diseño <i>Q</i>(<i>T</i><sub>r</sub>) observados vs. simulados (m³/s)</h3>"
+                '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                '<th class="num"><i>T</i><sub>r</sub> (años)</th><th class="num"><i>Q</i><sub>obs</sub> (m³/s)</th>'
+                '<th class="num">IC 95 % obs.</th><th class="num">HU Clark</th>'
+                '<th class="num">Semi-distribuido</th><th class="num">HU Clark Calibrado</th>'
+                "</tr></thead><tbody>" + "".join(q_tr_rows) + "</tbody></table></div>"
+            )
+
+            # Tabla E: Parámetros calibrados sugeridos
+            cal_opt_html = ""
+            if c_opt.get("available"):
+                bp = c_opt["base_params"]
+                ck = c_opt["clark_calibrated"]
+                sc = c_opt["scs_calibrated"]
+                cal_opt_html = (
+                    "<h3>Calibración física acotada sugerida (optimización CN y almacenamiento)</h3>"
+                    '<div class="table-wrap"><table class="compact-table"><thead><tr>'
+                    "<th>Esquema HU</th><th>Parámetros base (Paso 6)</th><th>Parámetros calibrados</th>"
+                    '<th class="num">PBIAS post</th><th class="num">KGE post</th><th class="num">NSE post</th><th class="num"><i>Q</i><sub>100</sub> cal.</th>'
+                    "</tr></thead><tbody>"
+                    f'<tr class="row-highlight"><td><strong>HU Clark (MDE real)</strong></td>'
+                    f'<td>CN = {bp["cn_amc2"]:.2f} · &rho; = {bp["clark_r_ratio"]:.3f} (<i>R</i> = {bp["clark_r_min"]:.0f} min)</td>'
+                    f'<td><strong>CN = {ck["cn_amc2"]:.2f}</strong> ({ck["delta_cn"]:+.2f}) · <strong>&rho; = {ck["clark_r_ratio"]:.3f}</strong> (<i>R</i> = {ck["clark_r_min"]:.0f} min)</td>'
+                    f'<td class="num">{ck["metrics"]["pbias_pct"]:+.1f}%</td>'
+                    f'<td class="num">{ck["metrics"]["kge"]:.3f}</td>'
+                    f'<td class="num">{ck["metrics"]["nse"]:.3f}</td>'
+                    f'<td class="num"><strong>{_fmt(ck["quantiles_m3s"].get("100"), "{:.1f}")} m³/s</strong></td></tr>'
+                    f'<tr><td><strong>HU SCS / NRCS</strong></td>'
+                    f'<td>CN = {bp["cn_amc2"]:.2f} · PRF = {bp["scs_prf"]}</td>'
+                    f'<td><strong>CN = {sc["cn_amc2"]:.2f}</strong> ({sc["delta_cn"]:+.2f}) · <strong>PRF = {sc["scs_prf"]}</strong> ({sc["delta_prf"]:+d})</td>'
+                    f'<td class="num">{sc["metrics"]["pbias_pct"]:+.1f}%</td>'
+                    f'<td class="num">{sc["metrics"]["kge"]:.3f}</td>'
+                    f'<td class="num">{sc["metrics"]["nse"]:.3f}</td>'
+                    f'<td class="num">{_fmt(sc["quantiles_m3s"].get("100"), "{:.1f}")} m³/s</td></tr>'
+                    "</tbody></table></div>"
+                )
+
+            syn_paras_html = "".join(f'<p class="prose">{format_math_html(str(p))}</p>' for p in (c_syn.get("paragraphs") or []))
+            syn_recs_html = (
+                "<h3>Recomendaciones técnicas de diseño a partir de la calibración</h3>"
+                '<ul class="ref-list">'
+                + "".join(f"<li>{format_math_html(str(r))}</li>" for r in (c_syn.get("recommendations") or []))
+                + "</ul>"
+                if (c_syn.get("recommendations") or [])
+                else ""
+            )
+
+            cal_section_html = (
+                f'<section id="calibracion" class="section-panel">'
+                f"<h2>{cal_sec_num}. Calibración y Validación Hidrométrica con Caudales Observados (Paso 7)</h2>"
+                f"{cal_kpis}"
+                '<p class="prose"><strong>Metodología de análisis hidrométrico:</strong> La serie observada fue depurada '
+                "extrayendo máximos anuales (AMS) bajo umbral de completitud anual y cribado de valores atípicos MGBT "
+                "(USGS Bulletin 17C). Se evaluaron estacionariedad (Mann-Kendall con pendiente de Theil-Sen) y homogeneidad "
+                "(Pettitt, 1979), ajustando posteriormente 11 distribuciones de valores extremos mediante máxima verosimilitud "
+                "e inicialización por L-momentos (Hosking, 1990), con intervalos de confianza al 95 % por bootstrap paramétrico. "
+                "El contraste frente a los modelos lluvia–escorrentía del Paso 6 se cuantifica mediante sesgo porcentual (PBIAS), "
+                "eficiencia de Nash-Sutcliffe (NSE), eficiencia de Kling-Gupta (KGE; Gupta et al., 2009), RMSE y cobertura dentro "
+                "del intervalo de confianza del 95 % (Moriasi et al., 2007).</p>"
+                + _img(
+                    fig_cal,
+                    "Calibración hidrométrica: serie AMS y curvas de frecuencia observadas vs. modelos Paso 6",
+                    "Figura de calibración hidrométrica: (izquierda) serie histórica de máximos anuales y tendencia Theil-Sen; "
+                    "(derecha) curva de frecuencia observada con banda IC 95 % contrastada frente a los modelos del Paso 6 y ajuste calibrado.",
+                    wide=True,
+                )
+                + cal_qa_tbl
+                + cal_dist_tbl
+                + cal_met_tbl
+                + cal_q_tbl
+                + cal_opt_html
+                + "<h3>Análisis integral multidisciplinar (Cobertura, Morfometría, Lluvias y Caudales)</h3>"
+                + syn_paras_html
+                + syn_recs_html
+                + "</section>"
+            )
+            cal_extra_refs_html = (
+                "<li>England, J. F., Cohn, T. A., Faber, B. A., Stedinger, J. R., Thomas, W. O., Veilleux, A. G., Kiang, J. E., &amp; Mason, R. R. (2019). <em>Guidelines for Determining Flood Flow Frequency — Bulletin 17C</em> (USGS Techniques and Methods 4-B5).</li>"
+                "<li>Fuller, W. E. (1914). Flood flows. <em>Transactions of the ASCE</em>, 77, 564–617.</li>"
+                "<li>Gupta, H. V., Kling, H., Yilmaz, K. K., &amp; Martinez, G. F. (2009). Decomposition of the mean squared error and NSE performance criteria: Implications for improving hydrological modelling. <em>Journal of Hydrology</em>, 377(1–2), 80–91.</li>"
+                "<li>Hosking, J. R. M. (1990). L-moments: Analysis and estimation of distributions using linear combinations of order statistics. <em>Journal of the Royal Statistical Society: Series B</em>, 52(1), 105–124.</li>"
+                "<li>Moriasi, D. N., Arnold, J. G., Van Liew, M. W., Bingner, R. L., Harmel, R. D., &amp; Veith, T. L. (2007). Model evaluation guidelines for systematic quantification of accuracy in watershed simulations. <em>Transactions of the ASABE</em>, 50(3), 885–900.</li>"
+                "<li>Pettitt, A. N. (1979). A non-parametric approach to the change-point problem. <em>Journal of the Royal Statistical Society: Series C</em>, 28(2), 126–135.</li>"
             )
 
         area_km2 = float(result["area_km2"])
@@ -741,15 +1495,29 @@ class RationalReportBuilder:
                 f"</tr></thead><tbody>{''.join(crit_rows)}</tbody></table></div>"
             )
 
+            cal_ci_hi = (cal_res.get("ci_95_high_m3s") or {}) if has_cal else {}
+            cal_st_code = str((cal_res.get("station") or {}).get("station_code") or "") if has_cal else ""
+            use_cal_env = bool(has_cal and cal_ci_hi.get("100") is not None)
+            env_col_hdr = (
+                "<th class=\"num\">Envolvente superior IC-95 % obs. (m³/s)</th>"
+                if use_cal_env
+                else "<th class=\"num\">Envolvente superior HU (m³/s)</th>"
+            )
+
             fin_rows = []
             for sr in sel_rows:
                 tr_i = int(sr["tr"])
                 hl_f = ' class="row-highlight"' if tr_i in (10, 50, 100) else ""
+                env_val_tr = (
+                    float(cal_ci_hi[str(tr_i)])
+                    if (use_cal_env and str(tr_i) in cal_ci_hi and cal_ci_hi[str(tr_i)] is not None)
+                    else float(sr["q_uh_max_m3s"])
+                )
                 fin_rows.append(
                     f"<tr{hl_f}>"
                     f"<td class=\"num\"><strong>{tr_i}</strong></td>"
                     f"<td class=\"num\"><strong>{sr['q_selected_m3s']:.2f}</strong></td>"
-                    f"<td class=\"num\">{sr['q_uh_max_m3s']:.2f}</td>"
+                    f"<td class=\"num\">{env_val_tr:.2f}</td>"
                     f"<td class=\"num\">{_fmt(sr.get('t_peak_h'), '{:.2f}')}</td>"
                     f"<td class=\"num\">{_fmt(sr.get('volume_hm3'), '{:.3f}')}</td>"
                     f"<td>{escape(str(sr['recommended_works']))}</td>"
@@ -760,7 +1528,7 @@ class RationalReportBuilder:
                 "<div class=\"table-wrap\"><table><thead><tr>"
                 "<th class=\"num\"><i>T</i><sub>r</sub> (años)</th>"
                 f"<th class=\"num\"><i>Q</i> seleccionado — {escape(str(sel['selected_short_label']))} (m³/s)</th>"
-                "<th class=\"num\">Envolvente superior HU (m³/s)</th>"
+                f"{env_col_hdr}"
                 "<th class=\"num\">Tiempo al pico <i>t</i><sub>p</sub> (h)</th>"
                 "<th class=\"num\">Volumen <i>V</i> (hm³)</th>"
                 "<th>Aplicación hidráulica de referencia (INVIAS / RAS)</th>"
@@ -786,10 +1554,15 @@ class RationalReportBuilder:
                 f"Su ventaja física radica en incorporar {str(winner.get('geom_note', '')).lower()}."
             ]
             if runner:
+                runner_role_txt = (
+                    "que actúa como contraste sintético independiente (sin calibrar frente a aforos)."
+                    if use_cal_env
+                    else "que actúa como respaldo independiente y define la envolvente conservadora superior."
+                )
                 p2_parts.append(
                     f"En segundo lugar se ubica {runner['method_label']} ({runner['total_score']:.1f}/100; "
                     f"Q100 = {runner['q100_m3s']:.2f} m³/s; tL/Tc = {_fmt(runner.get('t_lag_ratio_tc'), '{:.2f}')}), "
-                    "que actúa como respaldo independiente y define la envolvente conservadora superior."
+                    f"{runner_role_txt}"
                 )
             if third:
                 p2_parts.append(
@@ -800,18 +1573,29 @@ class RationalReportBuilder:
             q10_s = sel_10.get("q_selected_m3s")
             q50_s = sel_50.get("q_selected_m3s")
             q100_s = sel_100.get("q_selected_m3s")
-            env100_s = sel_100.get("q_uh_max_m3s")
+            env100_s = float(cal_ci_hi["100"]) if use_cal_env else sel_100.get("q_uh_max_m3s")
             v100_s = sel_100.get("volume_hm3")
             qs100_sel = (float(q100_s) / area_km2) if (q100_s is not None and area_km2 > 0) else None
+            env_sentence = (
+                f"Dado que la cuenca dispone de calibración hidrométrica en la estación {cal_st_code} "
+                f"(ver Sección {cal_sec_num}), para verificación de gálibo, estribos y socavación en obras "
+                f"críticas se recomienda adoptar como envolvente conservadora superior el límite superior "
+                f"del intervalo de confianza al 95 % observado (Q100 = {_fmt(env100_s, '{:.2f}')} m³/s) en lugar "
+                f"de envolventes sintéticas sin calibrar.{tc_note_txt}"
+                if use_cal_env
+                else (
+                    "Para verificación de gálibo, estribos y socavación en obras críticas sin calibración "
+                    f"hidrométrica previa, se recomienda chequear adicionalmente la envolvente superior de los "
+                    f"hidrogramas unitarios (Q100 = {_fmt(env100_s, '{:.2f}')} m³/s).{tc_note_txt}"
+                )
+            )
             p3 = (
                 f"Se adoptan como caudales de diseño los estimados por {sel['selected_method_label']}: "
                 f"Q10 = {_fmt(q10_s, '{:.2f}')} m³/s, Q50 = {_fmt(q50_s, '{:.2f}')} m³/s y "
                 f"Q100 = {_fmt(q100_s, '{:.2f}')} m³/s (caudal específico {_fmt(qs100_sel, '{:.2f}')} m³/s/km², "
                 f"volumen total V100 = {_fmt(v100_s, '{:.3f}')} hm³). El hidrograma completo Q(t) debe emplearse "
                 "como condición de frontera en la modelación hidráulica 1D/2D (HEC-RAS o Iber) para delimitación de "
-                "llanuras de inundación y tránsito de crecientes. Para verificación de gálibo, estribos y socavación "
-                f"en obras críticas sin calibración hidrométrica previa, se recomienda chequear adicionalmente la "
-                f"envolvente superior de los hidrogramas unitarios (Q100 = {_fmt(env100_s, '{:.2f}')} m³/s).{tc_note_txt}"
+                f"llanuras de inundación y tránsito de crecientes. {env_sentence}"
             )
             decision_paragraphs_html = (
                 f"<div class=\"analysis-box\"><strong>Dictamen de selección hidrológica:</strong> {format_math_html(sel['summary_reason'])}</div>"
@@ -1095,7 +1879,14 @@ class RationalReportBuilder:
             q10_s = sel_10.get("q_selected_m3s")
             q50_s = sel_50.get("q_selected_m3s")
             q100_s = sel_100.get("q_selected_m3s")
-            env100_s = sel_100.get("q_uh_max_m3s")
+            cal_ci_hi_kpi = (cal_res.get("ci_95_high_m3s") or {}) if has_cal else {}
+            use_cal_env_kpi = bool(has_cal and cal_ci_hi_kpi.get("100") is not None)
+            env100_s = float(cal_ci_hi_kpi["100"]) if use_cal_env_kpi else sel_100.get("q_uh_max_m3s")
+            env_kpi_lbl = (
+                "Envolvente IC-95 % obs. (<i>T</i><sub>r</sub> = 100)"
+                if use_cal_env_kpi
+                else "Envolvente superior HU (<i>T</i><sub>r</sub> = 100)"
+            )
             v100_s = sel_100.get("volume_hm3")
             tp100_s = sel_100.get("t_peak_h")
             qs100_sel = (float(q100_s) / area_km2) if (q100_s is not None and area_km2 > 0) else None
@@ -1105,7 +1896,7 @@ class RationalReportBuilder:
                 f'<div class="kpi-item"><p class="kpi-label">Método de diseño seleccionado</p><p class="kpi-value">{escape(str(sel["selected_short_label"]))}</p></div>'
                 f'<div class="kpi-item"><p class="kpi-label"><i>Q</i><sub>100</sub> seleccionado ({escape(str(sel["selected_short_label"]))})</p><p class="kpi-value">{_fmt(q100_s, "{:.2f}")} m³/s</p></div>'
                 f'<div class="kpi-item"><p class="kpi-label"><i>Q</i><sub>10</sub> / <i>Q</i><sub>50</sub> seleccionados</p><p class="kpi-value">{_fmt(q10_s, "{:.1f}")} / {_fmt(q50_s, "{:.1f}")} m³/s</p></div>'
-                f'<div class="kpi-item"><p class="kpi-label">Envolvente superior HU (<i>T</i><sub>r</sub> = 100)</p><p class="kpi-value">{_fmt(env100_s, "{:.2f}")} m³/s</p></div>'
+                f'<div class="kpi-item"><p class="kpi-label">{env_kpi_lbl}</p><p class="kpi-value">{_fmt(env100_s, "{:.2f}")} m³/s</p></div>'
                 f'<div class="kpi-item"><p class="kpi-label">Volumen <i>V</i><sub>100</sub> / Pico <i>t</i><sub>p</sub></p><p class="kpi-value">{_fmt(v100_s, "{:.2f}")} hm³ · {_fmt(tp100_s, "{:.1f}")} h</p></div>'
                 f'<div class="kpi-item"><p class="kpi-label">Caudal específico <i>q</i><sub>s</sub>(100)</p><p class="kpi-value">{_fmt(qs100_sel, "{:.2f}")} m³/s/km²</p></div>'
             )
@@ -1321,7 +2112,10 @@ th.num, td.num {{ text-align: right; font-family: var(--font-mono); font-size: 0
       <li><a href="#caudales">4. {"Métodos directos (referencia)" if use_uh_primary else "Caudales pico y comparativo"}</a></li>
       {uh_toc_item}
       <li><a href="#diseno">{"6" if has_uh else "5"}. Selección del caudal de diseño</a></li>
-      <li><a href="#referencias">{"7" if has_uh else "6"}. Referencias verificadas</a></li>
+      {subdiv_toc_item}
+      {sd_toc_item}
+      {cal_toc_item}
+      <li><a href="#referencias">{ref_sec_num}. Referencias verificadas</a></li>
     </ul>
   </nav>
 
@@ -1400,22 +2194,33 @@ th.num, td.num {{ text-align: right; font-family: var(--font-mono); font-size: 0
       </p>
     </section>
 
+    {subdiv_section_html}
+    {sd_section_html}
+    {cal_section_html}
+
     <section id="referencias" class="section-panel">
-      <h2>{"7" if has_uh else "6"}. Referencias bibliográficas verificadas</h2>
+      <h2>{ref_sec_num}. Referencias bibliográficas verificadas</h2>
       <ol class="ref-list">
         <li>Bell, F. C. (1969). Generalized rainfall-duration-frequency relationships. <em>Journal of the Hydraulics Division, ASCE</em>, 95(1), 311–327.</li>
+        <li>Beven, K. (2012). <em>Rainfall-Runoff Modelling: The Primer</em> (2nd ed.). Wiley-Blackwell.</li>
         <li>Bürkli-Ziegler, A. (1880). <em>Grösste Abflussmengen bei städtischen Abzugskanälen</em>. Orell Füssli, Zürich.</li>
         <li>Campos Aranda, D. F. (1978). <em>Procesos del Ciclo Hidrológico</em>. Universidad Autónoma de San Luis Potosí, México.</li>
         <li>Chow, V. T., Maidment, D. R., &amp; Mays, L. W. (1988). <em>Applied Hydrology</em> (Tabla 15.1.1, Cap. 7 y Cap. 14). McGraw-Hill, New York.</li>
         <li>Clark, C. O. (1945). Storage and the unit hydrograph. <em>Transactions of the ASCE</em>, 110, 1419–1446.</li>
+        <li>Grove, M., Harbor, J., &amp; Engel, B. (1998). Composite vs. distributed curve numbers: Effects on estimates of storm runoff depth. <em>Journal of the American Water Resources Association</em>, 34(5), 1015–1023.</li>
         <li>INVIAS (2009). <em>Manual de Drenaje para Carreteras</em>. Instituto Nacional de Vías, República de Colombia.</li>
+        <li>Leopold, L. B., &amp; Maddock, T. (1953). <em>The Hydraulic Geometry of Stream Channels and Some Physiographic Implications</em> (USGS Professional Paper 252).</li>
         <li>Ministerio de Vivienda, Ciudad y Territorio (2017). <em>Resolución 0330 de 2017 — Reglamento Técnico del Sector de Agua Potable y Saneamiento Básico (RAS)</em>. República de Colombia.</li>
         <li>Monsalve Sáenz, G. (1999). <em>Hidrología en la Ingeniería</em> (2.ª ed.). Escuela Colombiana de Ingeniería, Bogotá.</li>
+        <li>Ponce, V. M. (1989). <em>Engineering Hydrology: Principles and Practices</em>. Prentice Hall, Englewood Cliffs, NJ.</li>
         <li>Snyder, F. F. (1938). Synthetic unit-graphs. <em>Transactions, American Geophysical Union</em>, 19(1), 447–454.</li>
         <li>Suárez, J. (2001). <em>Control de erosión en zonas tropicales</em>. Instituto de Investigaciones sobre Erosión y Deslizamientos e Ingeniería de Suelos Ltda., Bucaramanga, Colombia.</li>
+        <li>USACE (1994). <em>Flood-Runoff Analysis</em> (Engineer Manual EM 1110-2-1417). U.S. Army Corps of Engineers.</li>
         <li>USACE Hydrologic Engineering Center (2000). <em>Hydrologic Modeling System HEC-HMS: Technical Reference Manual</em>. Davis, CA.</li>
         <li>USDA-NRCS (2007). <em>National Engineering Handbook, Part 630 Hydrology: Chapter 10 (Estimation of Direct Runoff) &amp; Chapter 16 (Hydrographs)</em>. Washington, D.C.</li>
         <li>Vargas, R., &amp; Díaz-Granados, M. (1998). Curvas sintéticas regionalizadas de intensidad-duración-frecuencia para Colombia. <em>XVIII Congreso Latinoamericano de Hidráulica</em>, Oaxaca, México.</li>
+        <li>WMO (2009). <em>Guide to Hydrological Practices, Vol. II: Management of Water Resources and Application of Hydrological Practices</em> (WMO-No. 168). World Meteorological Organization.</li>
+        {cal_extra_refs_html}
       </ol>
     </section>
 

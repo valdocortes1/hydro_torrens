@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import csv
 
-from qgis.PyQt.QtCore import pyqtSignal
+from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtGui import QColor, QFont
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
@@ -38,6 +40,8 @@ from qgis.PyQt.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -53,13 +57,19 @@ from matplotlib.figure import Figure
 from ..core.frequency_analysis import RETURN_PERIODS
 from ..core.rational_report import RationalReportBuilder
 from ..core.report_maps import ReportMapGenerator, get_saved_map_prefs
+from .theme import apply_hydro_theme, fit_dialog_to_screen, wrap_in_scroll_area
+from ..core.subdivision_diagnostic import SubdivisionDiagnosticEngine
 from ..core.unit_hydrographs import AMC_OPTIONS, PRF_PRESETS, recommend_runoff_methods
 
 
 class RationalTab(QWidget):
-    """Pestaña 6: Caudales de Diseño (Métodos Directos + Hidrogramas Unitarios)."""
+    """Pestaña 6: Caudales de Diseño (Métodos Directos + Hidrogramas Unitarios + Semi-distribuido)."""
 
     run_requested = pyqtSignal()
+    delineate_subbasins_requested = pyqtSignal(dict)
+    pick_subbasin_point_requested = pyqtSignal()
+    export_hechms_requested = pyqtSignal()
+    semidist_topology_edited = pyqtSignal(dict)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -68,13 +78,26 @@ class RationalTab(QWidget):
         self._basin_name = "Cuenca"
         self._last_result = None
         self._last_rec = None
+        self._last_subdiv_diag = None
+        self._sd_user_points: list[tuple[float, float]] = []
+        self._sd_topology: dict | None = None
+        self._synced_morpho_sig: tuple | None = None
+        self._synced_cn_sig: tuple | None = None
+        self._force_sync_morpho: bool = False
+        self._force_sync_cn: bool = False
         self._build_ui()
 
     def _build_ui(self):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
 
-        left_col = QVBoxLayout()
+        h_splitter = QSplitter(Qt.Orientation.Horizontal, self)
+        h_splitter.setChildrenCollapsible(False)
+        layout.addWidget(h_splitter)
+
+        left_pane = QWidget(h_splitter)
+        left_col = QVBoxLayout(left_pane)
+        left_col.setContentsMargins(0, 0, 4, 0)
 
         self.lbl_prereq = QLabel(
             "Para calcular Caudales de Diseño completa: Cuenca (Paso 2), "
@@ -86,17 +109,21 @@ class RationalTab(QWidget):
         )
         left_col.addWidget(self.lbl_prereq)
 
-        # Panel scrollable compacto para los dos grupos de parámetros (evita recortes en DPI altos)
-        params_scroll = QScrollArea(self)
-        params_scroll.setWidgetResizable(True)
-        params_scroll.setMaximumHeight(325)
-        params_container = QWidget(self)
+        # Divisor vertical arrastrable entre Parámetros (scrollable) y Pestañas de Resultados
+        v_splitter = QSplitter(Qt.Orientation.Vertical, left_pane)
+        v_splitter.setChildrenCollapsible(False)
+
+        # Panel scrollable compacto para los grupos de parámetros (sin tope rígido en pantallas grandes)
+        params_container = QWidget(v_splitter)
         params_vbox = QVBoxLayout(params_container)
         params_vbox.setContentsMargins(2, 2, 4, 2)
         params_vbox.setSpacing(6)
 
         # --- Bloque 1: Parámetros generales y métodos directos ---
-        group_params = QGroupBox("1. Parámetros Generales y Métodos Directos (Racional / Bürkli-Z. / Empírico)")
+        group_params = QGroupBox(
+            "1. Parámetros Generales y Métodos Directos (Racional / Bürkli-Z. / Empírico)",
+            params_container,
+        )
         form = QFormLayout(group_params)
         form.setVerticalSpacing(4)
 
@@ -140,6 +167,8 @@ class RationalTab(QWidget):
 
         c_row = QHBoxLayout()
         self.cbo_c_mode = QComboBox(self)
+        self.cbo_c_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cbo_c_mode.setMinimumContentsLength(22)
         self.cbo_c_mode.addItem("Paso 3 — Suárez (2001) dependiente de Tr (recomendado)", "suarez_step4")
         self.cbo_c_mode.addItem("Valor C constante manual", "manual_const")
         self.spn_c_manual = QDoubleSpinBox(self)
@@ -158,6 +187,8 @@ class RationalTab(QWidget):
         form.addRow(QLabel(""), self.lbl_c_summary)
 
         self.cbo_idf_primary = QComboBox(self)
+        self.cbo_idf_primary.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cbo_idf_primary.setMinimumContentsLength(22)
         self.cbo_idf_primary.addItem("Método 1: AFH 24 h + Campos (1978) / Bell (1969)", "campos_bell")
         self.cbo_idf_primary.addItem("Método 2: Simplificado Regional INVIAS", "invias")
         form.addRow(QLabel("Curva IDF:"), self.cbo_idf_primary)
@@ -316,11 +347,101 @@ class RationalTab(QWidget):
         form_uh.addRow(QLabel(""), self.lbl_uh_source_info)
 
         params_vbox.addWidget(group_uh)
-        params_scroll.setWidget(params_container)
-        left_col.addWidget(params_scroll)
+
+        # --- Bloque 3: Modo Semi-distribuido (Estilo HEC-HMS Ligero — Opcional) ---
+        group_sd = QGroupBox("3. Modo Semi-distribuido (Estilo HEC-HMS Ligero — Opcional)")
+        form_sd = QFormLayout(group_sd)
+        form_sd.setVerticalSpacing(4)
+
+        self.chk_enable_semidist = QCheckBox(
+            "Activar Modo Semi-distribuido (Subcuencas + Tránsito Muskingum-Cunge / Lag)",
+            self,
+        )
+        self.chk_enable_semidist.setChecked(False)
+        form_sd.addRow(self.chk_enable_semidist)
+
+        self.w_semidist_cfg = QWidget(self)
+        sd_lay = QVBoxLayout(self.w_semidist_cfg)
+        sd_lay.setContentsMargins(0, 0, 0, 0)
+        sd_lay.setSpacing(4)
+
+        sd_r1 = QHBoxLayout()
+        self.cbo_sd_mode = QComboBox(self.w_semidist_cfg)
+        self.cbo_sd_mode.addItem("Automática por confluencias (D8)", "auto")
+        self.cbo_sd_mode.addItem("Puntos de control clicados en mapa QGIS", "manual_points")
+        self.spn_sd_target_n = QSpinBox(self.w_semidist_cfg)
+        self.spn_sd_target_n.setRange(2, 10)
+        self.spn_sd_target_n.setValue(4)
+        self.spn_sd_target_n.setSuffix(" subc.")
+        sd_r1.addWidget(QLabel("División:"))
+        sd_r1.addWidget(self.cbo_sd_mode, stretch=1)
+        sd_r1.addWidget(self.spn_sd_target_n)
+        sd_lay.addLayout(sd_r1)
+
+        self.w_sd_manual_pts = QWidget(self.w_semidist_cfg)
+        sd_pts_lay = QHBoxLayout(self.w_sd_manual_pts)
+        sd_pts_lay.setContentsMargins(0, 0, 0, 0)
+        self.btn_sd_pick_point = QPushButton("+ Clicar punto en mapa", self.w_sd_manual_pts)
+        self.btn_sd_clear_points = QPushButton("Limpiar", self.w_sd_manual_pts)
+        self.lbl_sd_points = QLabel("0 puntos marcados")
+        self.lbl_sd_points.setStyleSheet("color: #475569; font-size: 10px;")
+        sd_pts_lay.addWidget(self.btn_sd_pick_point)
+        sd_pts_lay.addWidget(self.btn_sd_clear_points)
+        sd_pts_lay.addWidget(self.lbl_sd_points, stretch=1)
+        self.w_sd_manual_pts.setVisible(False)
+        sd_lay.addWidget(self.w_sd_manual_pts)
+
+        sd_r2 = QHBoxLayout()
+        self.cbo_sd_routing = QComboBox(self.w_semidist_cfg)
+        self.cbo_sd_routing.addItem("Muskingum-Cunge (difusivo, Manning n)", "muskingum_cunge")
+        self.cbo_sd_routing.addItem("Lag / Traslación pura", "lag")
+        self.cbo_sd_uh_method = QComboBox(self.w_semidist_cfg)
+        self.cbo_sd_uh_method.addItem("Adaptativo por subcuenca (Auto)", "auto")
+        self.cbo_sd_uh_method.addItem("HU SCS (uniforme)", "scs")
+        self.cbo_sd_uh_method.addItem("HU Clark (uniforme)", "clark")
+        self.cbo_sd_uh_method.addItem("HU Snyder (uniforme)", "snyder")
+        sd_r2.addWidget(QLabel("Tránsito:"))
+        sd_r2.addWidget(self.cbo_sd_routing, stretch=1)
+        sd_r2.addWidget(QLabel("HU:"))
+        sd_r2.addWidget(self.cbo_sd_uh_method)
+        sd_lay.addLayout(sd_r2)
+
+        sd_r3 = QHBoxLayout()
+        self.btn_sd_delineate = QPushButton("1. Delimitar Subcuencas", self.w_semidist_cfg)
+        self.btn_sd_edit_params = QPushButton("Editar parámetros…", self.w_semidist_cfg)
+        self.btn_sd_edit_params.setEnabled(False)
+        self.btn_sd_export_hechms = QPushButton("Exportar HEC-HMS (.basin)", self.w_semidist_cfg)
+        self.btn_sd_export_hechms.setEnabled(False)
+        sd_r3.addWidget(self.btn_sd_delineate)
+        sd_r3.addWidget(self.btn_sd_edit_params)
+        sd_r3.addWidget(self.btn_sd_export_hechms)
+        sd_lay.addLayout(sd_r3)
+
+        self.lbl_sd_topology_info = QLabel(
+            "Pulsa «1. Delimitar Subcuencas» para particionar la cuenca y luego «Calcular Caudales de Diseño»."
+        )
+        self.lbl_sd_topology_info.setWordWrap(True)
+        self.lbl_sd_topology_info.setStyleSheet("color: #475569; font-size: 10px;")
+        sd_lay.addWidget(self.lbl_sd_topology_info)
+
+        self.w_semidist_cfg.setVisible(False)
+        form_sd.addRow(self.w_semidist_cfg)
+        params_vbox.addWidget(group_sd)
+
+        params_scroll = wrap_in_scroll_area(params_container, v_splitter)
+        params_scroll.setMinimumHeight(140)
+        v_splitter.addWidget(params_scroll)
+
+        # Pestañas de resultados: (1) Caudales en Cierre | (2) Subcuencas y Nodos (Semi-distribuido)
+        self.results_tabs = QTabWidget(self)
+
+        tab_outlet = QWidget(self.results_tabs)
+        lay_outlet = QVBoxLayout(tab_outlet)
+        lay_outlet.setContentsMargins(2, 4, 2, 2)
+        lay_outlet.setSpacing(4)
 
         # Tabla unificada con encabezados legibles en 2 líneas (cero recortes)
-        self.table_discharges = QTableWidget(self)
+        self.table_discharges = QTableWidget(tab_outlet)
         self.table_discharges.setColumnCount(7)
         self.table_discharges.setHorizontalHeaderLabels([
             "Tr\n(años)", "C(Tr)", "i\n(mm/h)", "Q Racional\n(m³/s)",
@@ -333,7 +454,63 @@ class RationalTab(QWidget):
         self.table_discharges.verticalHeader().setVisible(False)
         self.table_discharges.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table_discharges.setAlternatingRowColors(True)
-        left_col.addWidget(self.table_discharges, stretch=1)
+        lay_outlet.addWidget(self.table_discharges, stretch=1)
+        self.results_tabs.addTab(tab_outlet, "Caudales de diseño (Cierre)")
+
+        tab_subs = QWidget(self.results_tabs)
+        lay_subs = QVBoxLayout(tab_subs)
+        lay_subs.setContentsMargins(4, 4, 4, 4)
+        lay_subs.setSpacing(4)
+
+        sd_hdr_row = QHBoxLayout()
+        self.lbl_sd_results_summary = QLabel(
+            "Activa el Modo Semi-distribuido, delimita subcuencas y pulsa «Calcular Caudales de Diseño» "
+            "para ver aquí los parámetros locales, HU asignado, estaciones y caudales por subcuenca y nodo."
+        )
+        self.lbl_sd_results_summary.setWordWrap(True)
+        self.lbl_sd_results_summary.setStyleSheet(
+            "background-color: #f8fafc; color: #334155; padding: 5px 7px; border-radius: 4px; font-size: 10px;"
+        )
+        self.btn_export_sd_csv = QPushButton("CSV Subcuencas", tab_subs)
+        self.btn_export_sd_csv.setEnabled(False)
+        self.btn_export_sd_csv.clicked.connect(self._on_export_sd_csv)
+        sd_hdr_row.addWidget(self.lbl_sd_results_summary, stretch=1)
+        sd_hdr_row.addWidget(self.btn_export_sd_csv)
+        lay_subs.addLayout(sd_hdr_row)
+
+        self.table_sd_subbasins = QTableWidget(tab_subs)
+        self.table_sd_subbasins.setColumnCount(13)
+        self.table_sd_subbasins.setHorizontalHeaderLabels([
+            "Sub.", "Salida", "Área\n(km²)", "%", "Pend.\n(%)", "Tc\n(min)",
+            "CN", "HU / PRF", "Estaciones\n(pesos)", "f_P",
+            "Q10\n(m³/s)", "Q100\n(m³/s)", "qs100\n(m³/s/km²)"
+        ])
+        self.table_sd_subbasins.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table_sd_subbasins.verticalHeader().setVisible(False)
+        self.table_sd_subbasins.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table_sd_subbasins.setAlternatingRowColors(True)
+        lay_subs.addWidget(self.table_sd_subbasins, stretch=3)
+
+        lbl_j = QLabel("<b>Caudales transitados en confluencias y salida (DAG):</b>", tab_subs)
+        lbl_j.setStyleSheet("font-size: 10.5px; color: #0e2841;")
+        lay_subs.addWidget(lbl_j)
+
+        self.table_sd_junctions = QTableWidget(tab_subs)
+        self.table_sd_junctions.setColumnCount(7)
+        self.table_sd_junctions.setHorizontalHeaderLabels([
+            "Nodo", "Rol", "Q2\n(m³/s)", "Q10\n(m³/s)", "Q25\n(m³/s)", "Q50\n(m³/s)", "Q100\n(m³/s)"
+        ])
+        self.table_sd_junctions.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table_sd_junctions.verticalHeader().setVisible(False)
+        self.table_sd_junctions.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table_sd_junctions.setAlternatingRowColors(True)
+        lay_subs.addWidget(self.table_sd_junctions, stretch=2)
+
+        self.results_tabs.addTab(tab_subs, "Subcuencas y Nodos")
+        self.results_tabs.setMinimumHeight(150)
+        v_splitter.addWidget(self.results_tabs)
+        v_splitter.setSizes([270, 290])
+        left_col.addWidget(v_splitter, stretch=1)
 
         btn_row = QHBoxLayout()
         self.btn_run_rational = QPushButton("Calcular Caudales de Diseño", self)
@@ -345,16 +522,18 @@ class RationalTab(QWidget):
         self.btn_export_hydro_csv.setEnabled(False)
         self.btn_export_html = QPushButton("Informe HTML", self)
         self.btn_export_html.setEnabled(False)
+        self.btn_export_html.setVisible(False)
         btn_row.addWidget(self.btn_run_rational)
         btn_row.addWidget(self.btn_export_csv)
         btn_row.addWidget(self.btn_export_hydro_csv)
         btn_row.addWidget(self.btn_export_html)
         left_col.addLayout(btn_row)
-
-        layout.addLayout(left_col, stretch=3)
+        h_splitter.addWidget(left_pane)
 
         # Panel derecho: selector de gráficos + lienzo + dictamen/recomendación morfológica
-        right_col = QVBoxLayout()
+        right_pane = QWidget(h_splitter)
+        right_col = QVBoxLayout(right_pane)
+        right_col.setContentsMargins(4, 0, 0, 0)
         group_chart = QGroupBox("Visualización de Caudales e Hidrogramas")
         l_chart = QVBoxLayout(group_chart)
 
@@ -364,6 +543,7 @@ class RationalTab(QWidget):
         self.cbo_chart_mode.addItem("Hietograma de Diseño P(t) y Pe(t)", "hyetograph")
         self.cbo_chart_mode.addItem("Hidrogramas de Crecida Q(t) + Pe(t)", "flood_hydrograph")
         self.cbo_chart_mode.addItem("Hidrograma Compuesto Mixto (Q_nat + Q_urb)", "mixed_composite")
+        self.cbo_chart_mode.addItem("Comparativa Agregado vs. Semi-distribuido Q(t)", "semi_distributed")
         self.cbo_chart_mode.addItem("Hidrogramas Unitarios (1 mm)", "unit_hydrographs")
         self.cbo_chart_tr = QComboBox(self)
         for tr_v in RETURN_PERIODS:
@@ -390,11 +570,36 @@ class RationalTab(QWidget):
         )
         right_col.addWidget(self.lbl_domain_box)
 
-        layout.addLayout(right_col, stretch=2)
+        subdiv_row = QHBoxLayout()
+        subdiv_row.setSpacing(6)
+        self.lbl_subdiv_banner = QLabel(
+            "Diagnóstico de subdivisión (¿modelo agregado o semi-distribuido?): se evalúa automáticamente al cargar la cuenca."
+        )
+        self.lbl_subdiv_banner.setWordWrap(True)
+        self.lbl_subdiv_banner.setStyleSheet(
+            "background-color: #f1f5f9; color: #334155; padding: 7px 8px; border-radius: 4px; font-size: 10.5px;"
+        )
+        self.btn_subdiv_detail = QPushButton("Ver 6 criterios…", self)
+        self.btn_subdiv_detail.setEnabled(False)
+        self.btn_subdiv_detail.clicked.connect(self._on_show_subdivision_detail)
+        subdiv_row.addWidget(self.lbl_subdiv_banner, stretch=1)
+        subdiv_row.addWidget(self.btn_subdiv_detail)
+        right_col.addLayout(subdiv_row)
+
+        h_splitter.addWidget(right_pane)
+        h_splitter.setSizes([640, 440])
 
         self.cbo_c_mode.currentIndexChanged.connect(self._sync_controls)
         self.chk_enable_uh.toggled.connect(self._sync_controls)
         self.chk_mixed_composite.toggled.connect(self._sync_controls)
+        self.chk_enable_semidist.toggled.connect(self._sync_controls)
+        self.cbo_sd_mode.currentIndexChanged.connect(self._sync_controls)
+        self.cbo_sd_routing.currentIndexChanged.connect(self._on_sd_global_routing_changed)
+        self.btn_sd_pick_point.clicked.connect(self.pick_subbasin_point_requested.emit)
+        self.btn_sd_clear_points.clicked.connect(self._on_clear_sd_points)
+        self.btn_sd_delineate.clicked.connect(self._on_delineate_subbasins_clicked)
+        self.btn_sd_edit_params.clicked.connect(self._on_edit_sd_topology)
+        self.btn_sd_export_hechms.clicked.connect(self.export_hechms_requested.emit)
         self.cbo_chart_mode.currentIndexChanged.connect(self._on_chart_selector_changed)
         self.cbo_chart_tr.currentIndexChanged.connect(self._redraw_chart)
         self.btn_run_rational.clicked.connect(self.run_requested.emit)
@@ -420,17 +625,216 @@ class RationalTab(QWidget):
         self.w_mixed_cfg.setVisible(mix_on)
         for w in (self.spn_mix_urb_pct, self.spn_mix_cn_urb, self.spn_mix_cn_nat, self.spn_mix_tc_urb, self.spn_mix_lag_ch):
             w.setEnabled(idle and mix_on)
+        sd_on = self.chk_enable_semidist.isChecked()
+        sd_manual = (self.cbo_sd_mode.currentData() == "manual_points")
+        has_topo = bool(self._sd_topology and (self._sd_topology.get("subbasins") or []))
+        self.chk_enable_semidist.setEnabled(idle)
+        self.w_semidist_cfg.setVisible(sd_on)
+        self.spn_sd_target_n.setVisible(not sd_manual)
+        self.w_sd_manual_pts.setVisible(sd_manual)
+        for w in (self.cbo_sd_mode, self.spn_sd_target_n, self.btn_sd_pick_point, self.btn_sd_clear_points, self.cbo_sd_routing, self.cbo_sd_uh_method, self.btn_sd_delineate):
+            w.setEnabled(idle and sd_on and self._ready)
+        self.btn_sd_edit_params.setEnabled(idle and sd_on and has_topo)
+        self.btn_sd_export_hechms.setEnabled(idle and sd_on and has_topo)
         self.btn_run_rational.setEnabled(self._ready and idle)
 
     def _on_chart_selector_changed(self):
         self.cbo_chart_tr.setEnabled(
-            self.cbo_chart_mode.currentData() in ("flood_hydrograph", "hyetograph", "mixed_composite")
+            self.cbo_chart_mode.currentData() in ("flood_hydrograph", "hyetograph", "mixed_composite", "semi_distributed")
         )
         self._redraw_chart()
+
+    def add_subbasin_control_point(self, x_m: float, y_m: float):
+        """Agrega un punto de control clicado en QGIS para delimitar subcuencas."""
+        self._sd_user_points.append((float(x_m), float(y_m)))
+        n = len(self._sd_user_points)
+        self.lbl_sd_points.setText(f"{n} punto{'s' if n != 1 else ''} marcado{'s' if n != 1 else ''}")
+
+    def _on_clear_sd_points(self):
+        self._sd_user_points = []
+        self.lbl_sd_points.setText("0 puntos marcados")
+
+    def _on_sd_global_routing_changed(self):
+        if not self._sd_topology:
+            return
+        meth = str(self.cbo_sd_routing.currentData() or "muskingum_cunge")
+        for r in (self._sd_topology.get("reaches") or []):
+            r["method"] = meth
+        self.semidist_topology_edited.emit(dict(self._sd_topology))
+
+    def _on_delineate_subbasins_clicked(self):
+        mode = str(self.cbo_sd_mode.currentData() or "auto")
+        if mode == "manual_points" and not self._sd_user_points:
+            QMessageBox.information(
+                self,
+                "HydroTorrens",
+                "Marca al menos 1 punto de control/confluencia en el mapa con «+ Clicar punto en mapa» "
+                "antes de delimitar las subcuencas.",
+            )
+            return
+        self.delineate_subbasins_requested.emit({
+            "mode": mode,
+            "target_subbasins": int(self.spn_sd_target_n.value()),
+            "user_points_xy": list(self._sd_user_points),
+            "routing_method": str(self.cbo_sd_routing.currentData() or "muskingum_cunge"),
+        })
+
+    def set_semidist_topology(self, topology: dict | None):
+        """Carga/actualiza la topología semi-distribuida (subcuencas + tramos)."""
+        self._sd_topology = topology if (topology and (topology.get("subbasins") or [])) else None
+        if self._sd_topology:
+            n_sub = len(self._sd_topology.get("subbasins") or [])
+            n_rch = len(self._sd_topology.get("reaches") or [])
+            tot_a = float(self._sd_topology.get("total_area_km2", 0.0))
+            chain = " · ".join(
+                f"{r['from_node']}→{r['to_node']} ({r['length_m']:.0f} m)"
+                for r in (self._sd_topology.get("reaches") or [])[:4]
+            )
+            self.lbl_sd_topology_info.setStyleSheet("color: #166534; font-size: 10px; font-weight: 600;")
+            self.lbl_sd_topology_info.setText(
+                f"✓ Topología lista: {n_sub} subcuencas ({tot_a:.2f} km²), {n_rch} tramos. {chain}"
+            )
+        else:
+            self.lbl_sd_topology_info.setStyleSheet("color: #475569; font-size: 10px;")
+            self.lbl_sd_topology_info.setText(
+                "Pulsa «1. Delimitar Subcuencas» para particionar la cuenca y luego «Calcular Caudales de Diseño»."
+            )
+        self._sync_controls()
+
+    def _on_edit_sd_topology(self):
+        """Diálogo limpio para editar Tc, CN, factor de lluvia por subcuenca y n, b, z por tramo."""
+        if not self._sd_topology:
+            return
+        subs = self._sd_topology.get("subbasins") or []
+        rchs = self._sd_topology.get("reaches") or []
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Parámetros Semi-distribuidos — {self._basin_name}")
+        apply_hydro_theme(dlg)
+        fit_dialog_to_screen(dlg, 1040, 560, min_w=700, min_h=420, allow_minmax=True)
+        lay = QVBoxLayout(dlg)
+
+        lay.addWidget(QLabel(
+            "<b>Subcuencas</b> (edita Tc [min], CN [AMC-II], HU [scs / clark / snyder], "
+            "PRF [284 / 484 / 600] y Factor de lluvia local):"
+        ))
+        t_sub = QTableWidget(len(subs), 11, dlg)
+        t_sub.setHorizontalHeaderLabels([
+            "ID", "Salida", "Área (km²)", "%", "Pend. (%)",
+            "Tc (min) ✎", "CN ✎", "HU ✎", "PRF ✎",
+            "Estaciones / Fuente", "Fac. Lluvia ✎",
+        ])
+        t_sub.verticalHeader().setVisible(False)
+        ro = Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled
+        ed = ro | Qt.ItemFlag.ItemIsEditable
+        bg_ed = QColor("#fefce8")
+        for i, sb in enumerate(subs):
+            st_info = f"{sb.get('stations_summary', 'Uniforme')} [{sb.get('rain_source', 'Uniforme')}]"
+            vals = [
+                (sb["id"], ro),
+                (sb["outlet_node"], ro),
+                (f"{float(sb['area_km2']):.4f}", ro),
+                (f"{float(sb.get('area_pct', 0.0)):.1f}%", ro),
+                (f"{float(sb.get('mean_slope_pct', 0.0)):.1f}%", ro),
+                (f"{float(sb['tc_min']):.2f}", ed),
+                (f"{float(sb['cn_amc2']):.1f}", ed),
+                (str(sb.get("uh_method", "scs")), ed),
+                (str(int(sb.get("uh_prf", 484))), ed),
+                (st_info, ro),
+                (f"{float(sb.get('rain_factor', 1.0)):.3f}", ed),
+            ]
+            for c, (txt, flg) in enumerate(vals):
+                it = QTableWidgetItem(txt)
+                it.setFlags(flg)
+                if flg == ed:
+                    it.setBackground(bg_ed)
+                t_sub.setItem(i, c, it)
+        t_sub.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        t_sub.horizontalHeader().setSectionResizeMode(9, QHeaderView.ResizeMode.Stretch)
+        lay.addWidget(t_sub, stretch=1)
+
+        lay.addWidget(QLabel("<b>Tramos de Tránsito</b> (edita Manning n, Ancho b [m], Talud z [H:V] y Método [muskingum_cunge / lag]):"))
+        t_rch = QTableWidget(len(rchs), 7, dlg)
+        t_rch.setHorizontalHeaderLabels(["Tramo", "Conexión", "L (m)", "S (m/m)", "Manning n ✎", "Ancho b (m) ✎", "Talud z ✎"])
+        t_rch.verticalHeader().setVisible(False)
+        for i, r in enumerate(rchs):
+            vals = [
+                (r["id"], ro),
+                (f"{r['from_node']} → {r['to_node']}", ro),
+                (f"{float(r['length_m']):.1f}", ro),
+                (f"{float(r['slope_m_m']):.5f}", ro),
+                (f"{float(r.get('manning_n', 0.035)):.3f}", ed),
+                (f"{float(r.get('bottom_width_m', 4.0)):.2f}", ed),
+                (f"{float(r.get('side_slope_hv', 2.0)):.2f}", ed),
+            ]
+            for c, (txt, flg) in enumerate(vals):
+                it = QTableWidgetItem(txt)
+                it.setFlags(flg)
+                if flg == ed:
+                    it.setBackground(bg_ed)
+                t_rch.setItem(i, c, it)
+        t_rch.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        lay.addWidget(t_rch, stretch=1)
+
+        btn_bar = QHBoxLayout()
+        btn_ok = QPushButton("Guardar cambios", dlg)
+        btn_cancel = QPushButton("Cancelar", dlg)
+        btn_ok.clicked.connect(dlg.accept)
+        btn_cancel.clicked.connect(dlg.reject)
+        btn_bar.addStretch(1)
+        btn_bar.addWidget(btn_cancel)
+        btn_bar.addWidget(btn_ok)
+        lay.addLayout(btn_bar)
+
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            for i, sb in enumerate(subs):
+                try:
+                    sb["tc_min"] = max(2.0, min(2400.0, float(t_sub.item(i, 5).text().replace(",", "."))))
+                    sb["cn_amc2"] = max(30.0, min(98.0, float(t_sub.item(i, 6).text().replace(",", "."))))
+                    uh_raw = str(t_sub.item(i, 7).text() or "scs").strip().lower()
+                    if uh_raw in ("scs", "clark", "snyder"):
+                        sb["uh_method"] = uh_raw
+                    prf_new = int(round(max(200.0, min(650.0, float(t_sub.item(i, 8).text().replace(",", "."))))))
+                    sb["uh_prf"] = prf_new
+                    if sb["uh_method"] == "scs":
+                        sb["uh_suggested_label"] = f"SCS (PRF={prf_new})"
+                    elif sb["uh_method"] == "clark":
+                        sb["uh_suggested_label"] = f"Clark (ρ={float(sb.get('uh_clark_r_ratio', 0.50)):.2f})"
+                    else:
+                        sb["uh_suggested_label"] = "Snyder"
+                    old_rf = float(sb.get("rain_factor", 1.0) or 1.0)
+                    new_rf = max(0.3, min(3.0, float(t_sub.item(i, 10).text().replace(",", "."))))
+                    if abs(new_rf - old_rf) > 1e-4:
+                        ratio_rf = new_rf / max(old_rf, 1e-6)
+                        sb["rain_factor"] = round(new_rf, 4)
+                        rf_map = sb.get("rain_factor_by_tr") or {}
+                        if rf_map:
+                            sb["rain_factor_by_tr"] = {
+                                k: round(max(0.3, min(3.0, float(v) * ratio_rf)), 4)
+                                for k, v in rf_map.items()
+                            }
+                        sb["rain_source"] = "Editado usuario"
+                except (TypeError, ValueError):
+                    pass
+            for i, r in enumerate(rchs):
+                try:
+                    r["manning_n"] = max(0.012, min(0.250, float(t_rch.item(i, 4).text().replace(",", "."))))
+                    r["bottom_width_m"] = max(0.3, min(500.0, float(t_rch.item(i, 5).text().replace(",", "."))))
+                    r["side_slope_hv"] = max(0.0, min(15.0, float(t_rch.item(i, 6).text().replace(",", "."))))
+                except (TypeError, ValueError):
+                    pass
+            self.set_semidist_topology(self._sd_topology)
+            self.semidist_topology_edited.emit(dict(self._sd_topology))
 
     def set_running(self, is_running: bool):
         self._is_running = bool(is_running)
         self._sync_controls()
+
+    def mark_upstream_dirty(self, *, morpho: bool = False, land_cover: bool = False) -> None:
+        """Indica que Paso 3 o Paso 4 se re-ejecutaron para resincronizar inputs del Paso 6."""
+        if morpho:
+            self._force_sync_morpho = True
+        if land_cover:
+            self._force_sync_cn = True
 
     def set_context_summary(
         self,
@@ -441,6 +845,8 @@ class RationalTab(QWidget):
         morpho_payload: dict = None,
         runoff_c_payload: dict = None,
         cn_summary: dict = None,
+        land_cover_payload: dict = None,
+        freq_payload: dict = None,
         has_idf: bool = False,
         p10_24h_mm: float = None,
     ):
@@ -453,18 +859,64 @@ class RationalTab(QWidget):
         else:
             self.lbl_area_domain.setText("Sin cuenca delimitada activa.")
 
+        def _r3(val):
+            try:
+                return round(float(val), 3) if val is not None else None
+            except (TypeError, ValueError):
+                return None
+
         mean_slp = ((morpho_payload or {}).get("relief") or {}).get("mean_slope_percent")
-        if mean_slp is not None and float(mean_slp) > 0 and self._last_result is None:
+        tc_block = (morpho_payload or {}).get("time_of_concentration") or {}
+        tc_summ = tc_block.get("summary") or {}
+        urb_hyd = (morpho_payload or {}).get("urban_hydraulics") or {}
+        comb_ch = urb_hyd.get("combined_channel") or {}
+
+        adopted_tc = None
+        if tc_summ.get("adopted_source") == "mixed_parallel" and tc_summ.get("median_minutes"):
+            adopted_tc = float(tc_summ["median_minutes"])
+        elif tc_summ.get("urban_tc_minutes"):
+            adopted_tc = float(tc_summ["urban_tc_minutes"])
+        elif tc_summ.get("median_minutes"):
+            adopted_tc = float(tc_summ["median_minutes"])
+
+        urb_tc_ref = (
+            float(urb_hyd.get("tc_network_only_min") or urb_hyd.get("tc_urban_min"))
+            if urb_hyd.get("enabled") and (urb_hyd.get("tc_network_only_min") or urb_hyd.get("tc_urban_min"))
+            else None
+        )
+        lag_ch_ref = float(urb_hyd.get("lag_channel_min") or 0.0) if urb_hyd.get("enabled") else None
+        morpho_sig = (
+            self._basin_name,
+            _r3(adopted_tc),
+            _r3(mean_slp),
+            _r3(urb_tc_ref),
+            _r3(lag_ch_ref),
+        )
+        has_morpho_data = any(v is not None for v in morpho_sig[1:])
+        last_tc = (self._last_result or {}).get("tc_min")
+        last_slp = (self._last_result or {}).get("mean_slope_pct")
+        stale_morpho_vs_result = (
+            self._synced_morpho_sig is None
+            and has_morpho_data
+            and (
+                (adopted_tc is not None and (last_tc is None or abs(float(last_tc) - adopted_tc) > 0.05 or abs(float(self.spn_tc_min.value()) - 15.0) < 1e-6))
+                or (mean_slp is not None and float(mean_slp) > 0 and (last_slp is None or abs(float(last_slp) - float(mean_slp)) > 0.05 or abs(float(self.spn_slope_pct.value()) - 10.0) < 1e-6))
+            )
+        )
+        sync_morpho = (
+            (self._last_result is None)
+            or self._force_sync_morpho
+            or stale_morpho_vs_result
+            or (self._synced_morpho_sig is not None and has_morpho_data and morpho_sig != self._synced_morpho_sig)
+        )
+
+        if mean_slp is not None and float(mean_slp) > 0 and sync_morpho:
             self.spn_slope_pct.setValue(round(float(mean_slp), 2))
         if p10_24h_mm is not None and float(p10_24h_mm) > 0:
             self.lbl_p10_info.setText(f"P10 (24 h, Paso 5) = {float(p10_24h_mm):.2f} mm (Empírico)")
         else:
             self.lbl_p10_info.setText("P10 (24 h, Paso 5): —")
 
-        tc_block = (morpho_payload or {}).get("time_of_concentration") or {}
-        tc_summ = tc_block.get("summary") or {}
-        urb_hyd = (morpho_payload or {}).get("urban_hydraulics") or {}
-        comb_ch = urb_hyd.get("combined_channel") or {}
         if tc_summ.get("adopted_source") == "mixed_parallel" and tc_summ.get("median_minutes"):
             med = float(tc_summ["median_minutes"])
             urb = float(tc_summ.get("urban_tc_minutes") or med)
@@ -473,7 +925,7 @@ class RationalTab(QWidget):
                 f"Referencia Paso 4 (Cuenca Mixta): Tc Natural = {med:.2f} min · "
                 f"Tc Red Urbana = {urb:.2f} min · Δt cauce = {lag_c:.2f} min."
             )
-            if self._last_result is None:
+            if sync_morpho:
                 self.spn_tc_min.setValue(round(med, 2))
         elif tc_summ.get("urban_tc_minutes"):
             urb = float(tc_summ["urban_tc_minutes"])
@@ -484,7 +936,7 @@ class RationalTab(QWidget):
                 f"Referencia Paso 4 (Cuenca Urbana): Tc Hidráulico = {urb:.2f} min · "
                 f"Mediana empírica = {med:.2f} min (rango {mn:.1f}–{mx:.1f} min)."
             )
-            if self._last_result is None:
+            if sync_morpho:
                 self.spn_tc_min.setValue(round(urb, 2))
         elif tc_summ.get("median_minutes"):
             med = float(tc_summ["median_minutes"])
@@ -494,7 +946,7 @@ class RationalTab(QWidget):
                 f"Referencia Paso 4: Mediana = {med:.2f} min · Rango = {mn:.1f}–{mx:.1f} min. "
                 "Ajusta Tc de diseño arriba según tu criterio."
             )
-            if self._last_result is None:
+            if sync_morpho:
                 self.spn_tc_min.setValue(round(med, 2))
         else:
             self.lbl_tc_reference.setText("Referencia Paso 4: no calculada aún (puedes escribir Tc manualmente).")
@@ -512,27 +964,52 @@ class RationalTab(QWidget):
 
         # Heredar CN del Paso 3, desagregación Urbano/Natural y verificar histograma MDE para Clark
         has_cn = bool(cn_summary and cn_summary.get("enabled") and cn_summary.get("cn_amc2") is not None)
-        if has_cn and self._last_result is None:
+        split = (cn_summary.get("urban_natural_split") or {}) if has_cn else {}
+        cn_sig = (
+            self._basin_name,
+            _r3(cn_summary.get("cn_amc2")) if has_cn else None,
+            _r3(split.get("pct_urban")),
+            _r3(split.get("cn_urban_amc2")),
+            _r3(split.get("cn_natural_amc2")),
+        )
+        last_cn = ((self._last_result or {}).get("unit_hydrographs") or {}).get("cn_amc2")
+        stale_cn_vs_result = (
+            self._synced_cn_sig is None
+            and has_cn
+            and (
+                last_cn is None
+                or abs(float(last_cn) - float(cn_summary["cn_amc2"])) > 0.05
+                or abs(float(self.spn_uh_cn.value()) - 72.0) < 1e-6
+            )
+        )
+        sync_cn = (
+            (self._last_result is None)
+            or self._force_sync_cn
+            or stale_cn_vs_result
+            or (self._synced_cn_sig is not None and has_cn and cn_sig != self._synced_cn_sig)
+        )
+
+        if has_cn and sync_cn:
             self.spn_uh_cn.setValue(round(float(cn_summary["cn_amc2"]), 2))
-            split = cn_summary.get("urban_natural_split") or {}
             if split.get("pct_urban") is not None and 1.0 <= float(split["pct_urban"]) <= 99.0:
                 self.spn_mix_urb_pct.setValue(round(float(split["pct_urban"]), 1))
             if split.get("cn_urban_amc2") is not None:
                 self.spn_mix_cn_urb.setValue(round(float(split["cn_urban_amc2"]), 1))
             if split.get("cn_natural_amc2") is not None:
                 self.spn_mix_cn_nat.setValue(round(float(split["cn_natural_amc2"]), 1))
-            if urb_hyd.get("enabled"):
-                u_tc = float(urb_hyd.get("tc_network_only_min") or urb_hyd.get("tc_urban_min") or 15.0)
-                self.spn_mix_tc_urb.setValue(round(u_tc, 2))
-                self.spn_mix_lag_ch.setValue(round(float(urb_hyd.get("lag_channel_min") or 0.0), 2))
-                if split.get("is_mixed") or comb_ch.get("topology") == "parallel_mixed":
-                    self.chk_mixed_composite.setChecked(True)
-        elif urb_hyd.get("enabled") and self._last_result is None:
+        if urb_hyd.get("enabled") and (sync_morpho or sync_cn):
             u_tc = float(urb_hyd.get("tc_network_only_min") or urb_hyd.get("tc_urban_min") or 15.0)
             self.spn_mix_tc_urb.setValue(round(u_tc, 2))
             self.spn_mix_lag_ch.setValue(round(float(urb_hyd.get("lag_channel_min") or 0.0), 2))
-            if comb_ch.get("topology") == "parallel_mixed":
+            if split.get("is_mixed") or comb_ch.get("topology") == "parallel_mixed":
                 self.chk_mixed_composite.setChecked(True)
+
+        if has_morpho_data:
+            self._synced_morpho_sig = morpho_sig
+        if has_cn:
+            self._synced_cn_sig = cn_sig
+        self._force_sync_morpho = False
+        self._force_sync_cn = False
 
         ta_hist = (morpho_payload or {}).get("time_area_histogram") or {}
         ta_txt = (
@@ -553,16 +1030,29 @@ class RationalTab(QWidget):
             rec = recommend_runoff_methods(float(area_km2), morpho_payload, has_cn=True, cn_amc2=cn_for_rec)
             self._last_rec = rec
             sug = rec["suggested_params"]
-            if self._last_result is None:
+            if sync_morpho:
                 idx_prf = self.cbo_uh_prf.findData(int(sug["prf"]))
                 if idx_prf >= 0:
                     self.cbo_uh_prf.setCurrentIndex(idx_prf)
                 self.spn_uh_ct.setValue(float(sug["ct"]))
                 self.spn_uh_cp.setValue(float(sug["cp"]))
-                self.lbl_domain_box.setStyleSheet(
-                    "background-color: #e0f2fe; color: #0e2841; padding: 8px; border-radius: 4px; font-size: 10.5px;"
-                )
-                self.lbl_domain_box.setText(f"Recomendación morfológica automática:\n{rec['summary_text']}")
+                if self._last_result is None:
+                    self.lbl_domain_box.setStyleSheet(
+                        "background-color: #e0f2fe; color: #0e2841; padding: 8px; border-radius: 4px; font-size: 10.5px;"
+                    )
+                    self.lbl_domain_box.setText(f"Recomendación morfológica automática:\n{rec['summary_text']}")
+
+            diag = SubdivisionDiagnosticEngine.evaluate(
+                area_km2=float(area_km2),
+                morpho_payload=morpho_payload,
+                land_cover_payload=land_cover_payload,
+                cn_summary=cn_summary,
+                freq_payload=freq_payload,
+                p10_24h_mm=p10_24h_mm,
+            )
+            self._apply_subdivision_diagnostic(diag)
+        else:
+            self._apply_subdivision_diagnostic(None)
 
         if ready:
             self.lbl_prereq.setStyleSheet(
@@ -617,11 +1107,138 @@ class RationalTab(QWidget):
             "uh_clark_r_min": r_val if r_val > 0.0 else None,
             "uh_storm_duration_min": self.cbo_uh_duration.currentData(),
             "mixed_config": mixed_cfg,
+            "enable_semidist": bool(self.chk_enable_semidist.isChecked()),
+            "sd_uh_method": str(self.cbo_sd_uh_method.currentData() or "scs"),
+            "sd_routing_method": str(self.cbo_sd_routing.currentData() or "muskingum_cunge"),
+            "sd_topology": self._sd_topology,
         }
+
+    def _apply_subdivision_diagnostic(self, diag: dict | None):
+        """Actualiza el semáforo de discretización (agregado vs. subcuencas)."""
+        self._last_subdiv_diag = diag if (diag and diag.get("enabled")) else None
+        if not self._last_subdiv_diag:
+            self.lbl_subdiv_banner.setStyleSheet(
+                "background-color: #f1f5f9; color: #334155; padding: 7px 8px; border-radius: 4px; font-size: 10.5px;"
+            )
+            self.lbl_subdiv_banner.setText(
+                "Diagnóstico de subdivisión: se evalúa automáticamente al cargar la cuenca."
+            )
+            self.btn_subdiv_detail.setEnabled(False)
+            return
+
+        code = str(diag.get("verdict_code") or "AGREGADO_ADECUADO")
+        if code == "SUBDIVISION_FUERTE":
+            style = "background-color: #fee2e2; color: #991b1b; padding: 7px 8px; border-radius: 4px; font-size: 10.5px;"
+        elif code == "SUBDIVISION_RECOMENDADA":
+            style = "background-color: #fef3c7; color: #92400e; padding: 7px 8px; border-radius: 4px; font-size: 10.5px;"
+        else:
+            style = "background-color: #dcfce7; color: #166534; padding: 7px 8px; border-radius: 4px; font-size: 10.5px;"
+
+        self.lbl_subdiv_banner.setStyleSheet(style)
+        cnts = diag.get("counts") or {}
+        jb = (diag.get("jensen_metrics") or {}).get("jensen_bias_pct")
+        j_txt = f" | Sesgo Jensen CN: +{float(jb):.1f}%" if jb is not None else ""
+        self.lbl_subdiv_banner.setText(
+            f"Diagnóstico de subdivisión ({diag.get('score', 0)}/{diag.get('max_score', 12)}): "
+            f"{diag.get('verdict_label', '')} · Sugerencia: {diag.get('suggested_subbasins', '1 cuenca')} "
+            f"({cnts.get('subdivide', 0)} críticos, {cnts.get('review', 0)} alerta{j_txt})."
+        )
+        self.btn_subdiv_detail.setEnabled(True)
+
+    def _on_show_subdivision_detail(self):
+        """Muestra el detalle completo de los 6 criterios cuantitativos y disparadores manuales."""
+        diag = self._last_subdiv_diag
+        if not diag:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Diagnóstico de Subdivisión de Cuenca — {self._basin_name}")
+        apply_hydro_theme(dlg)
+        fit_dialog_to_screen(dlg, 880, 500, min_w=620, min_h=380, allow_minmax=True)
+        lay = QVBoxLayout(dlg)
+
+        hdr = QLabel(
+            f"<b>{diag.get('verdict_label', '')}</b> "
+            f"(Puntaje: {diag.get('score', 0)}/{diag.get('max_score', 12)} · "
+            f"Sugerencia parsimoniosa: {diag.get('suggested_subbasins', '')})<br>"
+            f"{diag.get('summary_text', '')}"
+        )
+        hdr.setWordWrap(True)
+        hdr.setStyleSheet(
+            "background-color: #f8fafc; color: #0f172a; padding: 10px; "
+            "border: 1px solid #cbd5e1; border-radius: 4px; font-size: 11px;"
+        )
+        lay.addWidget(hdr)
+
+        criteria = diag.get("criteria") or []
+        tbl = QTableWidget(len(criteria), 4, dlg)
+        tbl.setHorizontalHeaderLabels(["Criterio hidrológico", "Estado", "Indicador medido", "Interpretación física y referencia"])
+        tbl.verticalHeader().setVisible(False)
+        tbl.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        tbl.setWordWrap(True)
+
+        bold_f = QFont()
+        bold_f.setBold(True)
+        st_colors = {
+            "OK": (QColor("#dcfce7"), QColor("#166534")),
+            "REVISAR": (QColor("#fef3c7"), QColor("#92400e")),
+            "SUBDIVIDIR": (QColor("#fee2e2"), QColor("#991b1b")),
+        }
+
+        for r_idx, c in enumerate(criteria):
+            st_val = str(c.get("status") or "OK")
+            it_t = QTableWidgetItem(str(c.get("title", "")))
+            it_s = QTableWidgetItem(st_val)
+            it_s.setFont(bold_f)
+            it_s.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            bg, fg = st_colors.get(st_val, (QColor("#f1f5f9"), QColor("#334155")))
+            it_s.setBackground(bg)
+            it_s.setForeground(fg)
+            it_m = QTableWidgetItem(str(c.get("metric", "")))
+            it_d = QTableWidgetItem(f"{c.get('detail', '')} [{c.get('reference', '')}]")
+            tbl.setItem(r_idx, 0, it_t)
+            tbl.setItem(r_idx, 1, it_s)
+            tbl.setItem(r_idx, 2, it_m)
+            tbl.setItem(r_idx, 3, it_d)
+
+        tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        tbl.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        tbl.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        tbl.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        tbl.resizeRowsToContents()
+        lay.addWidget(tbl, stretch=1)
+
+        manual_lines = "".join(f"<li>{m}</li>" for m in (diag.get("manual_triggers") or []))
+        foot = QLabel(
+            "<b>Disparadores adicionales de criterio del especialista (siempre obligan a subdividir):</b>"
+            f"<ul>{manual_lines}</ul>"
+        )
+        foot.setWordWrap(True)
+        foot.setStyleSheet("color: #334155; font-size: 10.5px;")
+        lay.addWidget(foot)
+
+        btn_close = QPushButton("Cerrar", dlg)
+        btn_close.clicked.connect(dlg.accept)
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn_row.addWidget(btn_close)
+        lay.addLayout(btn_row)
+        dlg.exec()
 
     def clear_results(self):
         self._last_result = None
+        self._synced_morpho_sig = None
+        self._synced_cn_sig = None
+        self._force_sync_morpho = False
+        self._force_sync_cn = False
         self.table_discharges.setRowCount(0)
+        self.table_sd_subbasins.setRowCount(0)
+        self.table_sd_junctions.setRowCount(0)
+        self.results_tabs.setTabText(1, "Subcuencas y Nodos")
+        self.lbl_sd_results_summary.setText(
+            "Activa el Modo Semi-distribuido, delimita subcuencas y pulsa «Calcular Caudales de Diseño» "
+            "para ver aquí los parámetros locales, HU asignado, estaciones y caudales por subcuenca y nodo."
+        )
+        self.btn_export_sd_csv.setEnabled(False)
         self.btn_export_csv.setEnabled(False)
         self.btn_export_hydro_csv.setEnabled(False)
         self.btn_export_html.setEnabled(False)
@@ -633,6 +1250,45 @@ class RationalTab(QWidget):
 
     def display_results(self, result: dict):
         self._last_result = result
+        # Restaurar en los controles los parámetros usados en este resultado guardado
+        # (evita que al reabrir un estudio aparezcan los valores de fábrica 15 min / 10 % / CN 72).
+        if result.get("tc_min") is not None and float(result["tc_min"]) > 0:
+            self.spn_tc_min.blockSignals(True)
+            self.spn_tc_min.setValue(round(float(result["tc_min"]), 2))
+            self.spn_tc_min.blockSignals(False)
+        if result.get("tc_note"):
+            self.txt_tc_note.setText(str(result["tc_note"]))
+        if result.get("mean_slope_pct") is not None and float(result["mean_slope_pct"]) > 0:
+            self.spn_slope_pct.blockSignals(True)
+            self.spn_slope_pct.setValue(round(float(result["mean_slope_pct"]), 2))
+            self.spn_slope_pct.blockSignals(False)
+        uh_saved = result.get("unit_hydrographs") or {}
+        if uh_saved.get("enabled"):
+            if uh_saved.get("cn_amc2") is not None:
+                self.spn_uh_cn.blockSignals(True)
+                self.spn_uh_cn.setValue(round(float(uh_saved["cn_amc2"]), 2))
+                self.spn_uh_cn.blockSignals(False)
+            if uh_saved.get("amc"):
+                idx_amc = self.cbo_uh_amc.findData(str(uh_saved["amc"]))
+                if idx_amc >= 0:
+                    self.cbo_uh_amc.setCurrentIndex(idx_amc)
+            if uh_saved.get("ia_ratio") is not None:
+                idx_ia = self.cbo_uh_ia.findData(float(uh_saved["ia_ratio"]))
+                if idx_ia >= 0:
+                    self.cbo_uh_ia.setCurrentIndex(idx_ia)
+            u_sub = uh_saved.get("unit_hydrographs") or {}
+            prf_val = (u_sub.get("scs_uh") or {}).get("prf")
+            if prf_val is not None:
+                idx_prf = self.cbo_uh_prf.findData(int(prf_val))
+                if idx_prf >= 0:
+                    self.cbo_uh_prf.setCurrentIndex(idx_prf)
+            sny_sub = u_sub.get("snyder_uh") or {}
+            if sny_sub.get("ct") is not None:
+                self.spn_uh_ct.setValue(float(sny_sub["ct"]))
+            if sny_sub.get("cp") is not None:
+                self.spn_uh_cp.setValue(float(sny_sub["cp"]))
+        if result.get("subdivision_diagnostic"):
+            self._apply_subdivision_diagnostic(result["subdivision_diagnostic"])
         p_rows = result.get("primary_rows") or []
         s_rows = result.get("secondary_rows") or []
         s_by_tr = {r["tr"]: r for r in s_rows}
@@ -646,6 +1302,11 @@ class RationalTab(QWidget):
         mix = uh.get("mixed_composite") or {}
         has_mix = bool(mix.get("enabled") and mix.get("peak_rows"))
         mix_by_tr = {r["tr"]: r for r in (mix.get("peak_rows") or [])}
+        sd_res = result.get("semi_distributed") or {}
+        has_sd = bool(sd_res.get("enabled") and sd_res.get("peak_rows"))
+        sd_by_tr = {r["tr"]: r for r in (sd_res.get("peak_rows") or [])}
+        if has_sd and sd_res.get("topology"):
+            self.set_semidist_topology(sd_res["topology"])
 
         headers = ["Tr\n(años)", "C(Tr)", "i\n(mm/h)", "Q Racional\n(m³/s)"]
         if has_uh:
@@ -653,6 +1314,8 @@ class RationalTab(QWidget):
             headers += [f"HU SCS\nPRF={prf_lbl}", "HU Snyder\n(m³/s)", "HU Clark\n(m³/s)", "Vol.\n(hm³)"]
         if has_mix:
             headers.append("Q Mixto\n(m³/s)")
+        if has_sd:
+            headers.append("Q Semi-dist.\n(m³/s)")
         if has_bz:
             headers.append("Bürkli-Z.\n(m³/s)")
         if has_emp:
@@ -688,6 +1351,9 @@ class RationalTab(QWidget):
             if has_mix:
                 mr = mix_by_tr.get(r["tr"])
                 vals.append(f"{mr['q_composite_m3s']:.2f}" if mr else "—")
+            if has_sd:
+                sr_sd = sd_by_tr.get(r["tr"])
+                vals.append(f"{sr_sd['q_semi_m3s']:.2f}" if sr_sd else "—")
             if has_bz:
                 vals.append(f"{r['q_bz_m3s']:.2f}" if r.get("q_bz_m3s") is not None else "—")
             if has_emp:
@@ -719,10 +1385,169 @@ class RationalTab(QWidget):
             self.lbl_domain_box.setStyleSheet(css)
             self.lbl_domain_box.setText(f"{dom.get('label', '')}\n{dom.get('message', '')}")
 
+        # Poblar pestaña 2: Resultados por Subcuenca y Nodos (Semi-distribuido)
+        self._populate_semidist_results_tab(sd_res if has_sd else None)
+
         self._redraw_chart()
         self.btn_export_csv.setEnabled(bool(p_rows))
         self.btn_export_hydro_csv.setEnabled(has_uh)
         self.btn_export_html.setEnabled(bool(p_rows))
+
+    def _populate_semidist_results_tab(self, sd_res: dict | None):
+        """Rellena la pestaña dedicada de resultados por subcuenca y nodos transitados."""
+        self.table_sd_subbasins.setRowCount(0)
+        self.table_sd_junctions.setRowCount(0)
+        if not sd_res or not sd_res.get("enabled"):
+            self.results_tabs.setTabText(1, "Subcuencas y Nodos")
+            self.lbl_sd_results_summary.setText(
+                "Modo Semi-distribuido no ejecutado en esta corrida. Activa el bloque 3, "
+                "delimita las subcuencas y ejecuta «Calcular Caudales de Diseño»."
+            )
+            self.lbl_sd_results_summary.setStyleSheet(
+                "background-color: #f8fafc; color: #475569; padding: 5px 7px; border-radius: 4px; font-size: 10px;"
+            )
+            self.btn_export_sd_csv.setEnabled(False)
+            return
+
+        topo = sd_res.get("topology") or {}
+        subs = topo.get("subbasins") or []
+        juncs = topo.get("junctions") or []
+        pk_by_tr = {int(r["tr"]): r for r in (sd_res.get("peak_rows") or [])}
+        uh_used = sd_res.get("uh_used_by_sub") or {}
+        sub_q10 = (pk_by_tr.get(10) or {}).get("subbasin_peaks_m3s") or {}
+        sub_q100 = (pk_by_tr.get(100) or {}).get("subbasin_peaks_m3s") or {}
+        sd100 = pk_by_tr.get(100) or {}
+
+        n_s = len(subs)
+        self.results_tabs.setTabText(1, f"Subcuencas y Nodos ({n_s})")
+        uh_mode_lbl = (
+            "HU Adaptativo por subcuenca"
+            if str(sd_res.get("uh_method", "auto")).lower() == "auto"
+            else f"HU {str(sd_res.get('uh_method', 'scs')).upper()} uniforme"
+        )
+        rain_srcs = sorted({str(sb.get("rain_source") or "Uniforme") for sb in subs})
+        q100_v = sd100.get("q_semi_m3s")
+        dp100 = sd100.get("delta_vs_lumped_pct")
+        dp_txt = f" ({float(dp100):+.1f}% vs. agregado)" if dp100 is not None else ""
+        q100_txt = f" · Q100 Cierre = {float(q100_v):.2f} m³/s{dp_txt}" if q100_v is not None else ""
+        self.lbl_sd_results_summary.setText(
+            f"✓ {n_s} subcuencas · {uh_mode_lbl} · Lluvia: {', '.join(rain_srcs)}{q100_txt}"
+        )
+        self.lbl_sd_results_summary.setStyleSheet(
+            "background-color: #ecfdf5; color: #166534; padding: 5px 7px; border-radius: 4px; "
+            "font-size: 10px; font-weight: 600;"
+        )
+
+        for sb in subs:
+            row = self.table_sd_subbasins.rowCount()
+            self.table_sd_subbasins.insertRow(row)
+            sid = sb["id"]
+            a_i = float(sb.get("area_km2", 0.0))
+            q10_i = sub_q10.get(sid)
+            q100_i = sub_q100.get(sid)
+            qs100_i = (float(q100_i) / a_i) if (q100_i is not None and a_i > 1e-6) else None
+            hu_txt = str(uh_used.get(sid) or sb.get("uh_suggested_label") or f"SCS (PRF={sb.get('uh_prf', 484)})")
+            vals = [
+                sid,
+                str(sb.get("outlet_node", "")),
+                f"{a_i:.4f}",
+                f"{float(sb.get('area_pct', 0.0)):.1f}%",
+                f"{float(sb.get('mean_slope_pct', 0.0)):.1f}%",
+                f"{float(sb.get('tc_min', 0.0)):.1f}",
+                f"{float(sb.get('cn_amc2', 0.0)):.1f}",
+                hu_txt,
+                str(sb.get("stations_summary") or sb.get("rain_source") or "Uniforme"),
+                f"{float(sb.get('rain_factor', 1.0)):.3f}",
+                f"{float(q10_i):.2f}" if q10_i is not None else "—",
+                f"{float(q100_i):.2f}" if q100_i is not None else "—",
+                f"{qs100_i:.2f}" if qs100_i is not None else "—",
+            ]
+            for c, txt in enumerate(vals):
+                self.table_sd_subbasins.setItem(row, c, QTableWidgetItem(txt))
+
+        j_trs = (2, 10, 25, 50, 100)
+        for j in juncs:
+            jid = j["id"]
+            row = self.table_sd_junctions.rowCount()
+            self.table_sd_junctions.insertRow(row)
+            role_txt = "Salida (Cierre)" if j.get("is_outlet") else "Confluencia"
+            vals = [jid, role_txt]
+            for tr_v in j_trs:
+                jp = ((pk_by_tr.get(tr_v) or {}).get("junction_peaks_m3s") or {}).get(jid)
+                vals.append(f"{float(jp):.2f}" if jp is not None else "—")
+            for c, txt in enumerate(vals):
+                self.table_sd_junctions.setItem(row, c, QTableWidgetItem(txt))
+
+        self.btn_export_sd_csv.setEnabled(bool(subs))
+
+    def _on_export_sd_csv(self):
+        """Exporta a CSV la tabla completa de subcuencas y caudales transitados en nodos."""
+        if not self._last_result:
+            return
+        sd_res = self._last_result.get("semi_distributed") or {}
+        if not sd_res.get("enabled"):
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Exportar Resultados por Subcuenca y Nodos",
+            "caudales_subcuencas_nodos.csv",
+            "CSV (*.csv)",
+        )
+        if not path:
+            return
+        try:
+            topo = sd_res.get("topology") or {}
+            subs = topo.get("subbasins") or []
+            juncs = topo.get("junctions") or []
+            pk_by_tr = {int(r["tr"]): r for r in (sd_res.get("peak_rows") or [])}
+            uh_used = sd_res.get("uh_used_by_sub") or {}
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                w.writerow([
+                    "Tipo", "ID", "Nodo_Salida", "Area_km2", "Pct_Cuenca",
+                    "Pendiente_pct", "Lc_km", "Tc_min", "CN_AMC2", "Manning_n",
+                    "HU_Asignado", "Estaciones_Pesos", "Fuente_Lluvia", "Factor_fP",
+                    "Q2_m3s", "Q10_m3s", "Q25_m3s", "Q50_m3s", "Q100_m3s",
+                ])
+                for sb in subs:
+                    sid = sb["id"]
+                    qs = [
+                        f"{float(((pk_by_tr.get(t) or {}).get('subbasin_peaks_m3s') or {}).get(sid, 0.0)):.3f}"
+                        if t in pk_by_tr
+                        else ""
+                        for t in (2, 10, 25, 50, 100)
+                    ]
+                    w.writerow([
+                        "Subcuenca", sid, sb.get("outlet_node", ""),
+                        f"{float(sb.get('area_km2', 0.0)):.4f}",
+                        f"{float(sb.get('area_pct', 0.0)):.2f}",
+                        f"{float(sb.get('mean_slope_pct', 0.0)):.2f}",
+                        f"{float(sb.get('lc_km', 0.0)):.3f}",
+                        f"{float(sb.get('tc_min', 0.0)):.2f}",
+                        f"{float(sb.get('cn_amc2', 0.0)):.2f}",
+                        f"{float(sb.get('manning_n_surface', 0.05)):.3f}",
+                        uh_used.get(sid) or sb.get("uh_suggested_label", ""),
+                        sb.get("stations_summary", ""),
+                        sb.get("rain_source", ""),
+                        f"{float(sb.get('rain_factor', 1.0)):.4f}",
+                        *qs,
+                    ])
+                for j in juncs:
+                    jid = j["id"]
+                    qs = [
+                        f"{float(((pk_by_tr.get(t) or {}).get('junction_peaks_m3s') or {}).get(jid, 0.0)):.3f}"
+                        if t in pk_by_tr
+                        else ""
+                        for t in (2, 10, 25, 50, 100)
+                    ]
+                    w.writerow([
+                        "Salida" if j.get("is_outlet") else "Confluencia",
+                        jid, j.get("downstream_reach") or "OUT",
+                        "", "", "", "", "", "", "", "", "", "", "", *qs,
+                    ])
+            QMessageBox.information(self, "HydroTorrens", f"Resultados de subcuencas y nodos exportados a:\n{path}")
+        except Exception as err:
+            QMessageBox.warning(self, "HydroTorrens", f"No se pudo exportar CSV de subcuencas:\n{err}")
 
     def _redraw_chart(self):
         self.fig_q.clear()
@@ -895,6 +1720,66 @@ class RationalTab(QWidget):
                 ax.text(
                     0.5, 0.5,
                     "Activa «Hidrograma Compuesto Mixto»\nen los parámetros de HU y recalcula.",
+                    ha="center", va="center", fontsize=8.2, color="#64748b",
+                )
+                ax.axis("off")
+            self.canvas_q.draw()
+            return
+
+        if mode == "semi_distributed":
+            sd_res = result.get("semi_distributed") or {}
+            tr_sel = str(self.cbo_chart_tr.currentData() or 100)
+            sd_entry = (sd_res.get("hydrographs_by_tr") or {}).get(tr_sel)
+            ax = self.fig_q.add_subplot(111)
+            if sd_res.get("enabled") and sd_entry:
+                t_h = [t / 60.0 for t in sd_entry["times_min"]]
+                q_sd = sd_entry["q_outlet_m3s"]
+                max_q = max(max(q_sd) if q_sd else 0.0, 1e-6)
+                t_cut_h = max((sd_res.get("storm_duration_min", 180.0) / 60.0) * 1.35, 2.0)
+                pk_i = int(max(range(len(q_sd)), key=lambda i: q_sd[i])) if q_sd else 0
+                for j in range(len(q_sd) - 1, pk_i, -1):
+                    if q_sd[j] >= 0.02 * max_q:
+                        t_cut_h = max(t_cut_h, t_h[j] * 1.08)
+                        break
+
+                ax.plot(t_h, q_sd, "-", color="#0072b2", linewidth=2.2, label=f"Semi-distribuido Out (Qp={max(q_sd):.2f} m³/s)")
+                ax.fill_between(t_h, q_sd, alpha=0.08, color="#0072b2")
+                # Superponer modelo agregado de referencia (SCS o Clark) si existe
+                uh_entry = (uh.get("hydrographs_by_tr") or {}).get(tr_sel) if has_uh else None
+                if uh_entry and uh_entry.get("scs_uh"):
+                    h_lump = uh_entry["scs_uh"]
+                    ax.plot(
+                        [t / 60.0 for t in h_lump["times_min"]],
+                        h_lump["q_m3s"],
+                        "--",
+                        color="#d55e00",
+                        linewidth=1.8,
+                        label=f"Agregado SCS (Qp={h_lump['q_peak_m3s']:.2f} m³/s)",
+                    )
+                sub_colors = ("#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#64748b", "#7c3aed")
+                for idx_s, (sid, sq) in enumerate((sd_entry.get("subbasins_m3s") or {}).items()):
+                    ax.plot(
+                        t_h,
+                        sq,
+                        ":",
+                        color=sub_colors[idx_s % len(sub_colors)],
+                        linewidth=1.15,
+                        label=f"{sid} (Qp={max(sq):.1f})",
+                    )
+                ax.set_xlim(0.0, t_cut_h)
+                ax.set_ylim(bottom=0.0)
+                ax.set_xlabel("Tiempo (h)", fontsize=7.8)
+                ax.set_ylabel("Caudal Q (m³/s)", fontsize=7.8)
+                ax.set_title(f"Agregado vs. Semi-distribuido ({sd_res.get('n_subbasins', 0)} subc.) · Tr = {tr_sel} a", fontsize=8.3)
+                ax.tick_params(labelsize=7.2)
+                ax.grid(True, linestyle="--", alpha=0.3)
+                ax.legend(fontsize=6.0, loc="upper right")
+                ax.spines["top"].set_visible(False)
+                ax.spines["right"].set_visible(False)
+            else:
+                ax.text(
+                    0.5, 0.5,
+                    "Activa «Modo Semi-distribuido», delimita subcuencas\ny presiona «Calcular Caudales de Diseño».",
                     ha="center", va="center", fontsize=8.2, color="#64748b",
                 )
                 ax.axis("off")
