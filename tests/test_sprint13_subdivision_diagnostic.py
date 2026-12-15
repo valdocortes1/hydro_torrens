@@ -14,10 +14,10 @@ Ejecutar con:
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -184,16 +184,14 @@ class TestSprint13SubdivisionDiagnostic(unittest.TestCase):
                         ),
                         encoding="utf-8",
                     )
-                    proc = subprocess.run(
-                        [sys.executable, str(auditor), str(clean_html)],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
+                    spec = importlib.util.spec_from_file_location("auditar_frontend_static", str(auditor))
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    audit_res = mod.audit_file(str(clean_html))
                     self.assertEqual(
-                        proc.returncode,
+                        audit_res.get("fail_count", 0),
                         0,
-                        f"Frontend auditor failed ({lang}): {proc.stdout}\n{proc.stderr}",
+                        f"Frontend auditor failed ({lang}): {audit_res}",
                     )
         set_language("es")
 

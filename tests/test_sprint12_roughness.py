@@ -15,9 +15,9 @@ Ejecutar con:
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -177,16 +177,14 @@ class TestSprint12HydraulicRoughness(unittest.TestCase):
                     self.assertIn("2D Hydraulic Roughness", txt)
                     self.assertIn("Basin roughness summary", txt)
                 if auditor.is_file():
-                    proc = subprocess.run(
-                        [sys.executable, str(auditor), str(out_html)],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                    )
+                    spec = importlib.util.spec_from_file_location("auditar_frontend_static", str(auditor))
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    audit_res = mod.audit_file(str(out_html))
                     self.assertEqual(
-                        proc.returncode,
+                        audit_res.get("fail_count", 0),
                         0,
-                        f"Frontend auditor failed ({lang}): {proc.stdout}\n{proc.stderr}",
+                        f"Frontend auditor failed ({lang}): {audit_res}",
                     )
         set_language("es")
 
